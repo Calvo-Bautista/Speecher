@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Speecher</title>
+<link rel="stylesheet" href="modules/crm/history.css">
+<link rel="stylesheet" href="modules/prestamos/prestamos.css">
+<link rel="stylesheet" href="modules/updates/updates.css">
+<style>
+*{box-sizing:border-box}body{font-family:Arial,sans-serif;width:460px;margin:0;background:#f5f6f8;color:#202124}.header{padding:14px 16px 12px;background:#fff;border-bottom:1px solid #ddd}h1{font-size:18px;margin:0 0 4px}.subtitle{font-size:11px;color:#666;line-height:1.35}.mode-wrap{padding:10px 12px 8px;background:#fff}.mode-switch{display:grid;grid-template-columns:1fr 1fr;gap:7px;background:#f0f1f3;padding:4px;border-radius:9px}.mode-btn{border:0;background:transparent;padding:9px;border-radius:7px;font-weight:700;font-size:11px;color:#666;cursor:pointer}.mode-btn.active{background:#a9152a;color:#fff;box-shadow:0 1px 4px rgba(0,0,0,.15)}.phase-tabs{display:grid;grid-template-columns:1fr 1fr;background:#fff;border-bottom:1px solid #ddd;position:sticky;top:0;z-index:10}.phase-tab{padding:11px;border:0;background:#fff;cursor:pointer;font-weight:700;color:#666;border-bottom:3px solid transparent}.phase-tab.active{color:#a9152a;border-bottom-color:#a9152a}.panel{display:none;padding:14px}.panel.active{display:block}.card{background:#fff;border:1px solid #e0e0e0;border-radius:9px;padding:12px;margin-bottom:10px}.card h2{font-size:13px;margin:0 0 9px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.full{grid-column:1/-1}label{display:block;font-size:10px;color:#666;margin-bottom:3px}input{width:100%;padding:8px;border:1px solid #ccc;border-radius:6px;font-size:12px}textarea{width:100%;min-height:170px;resize:vertical;padding:9px;border:1px solid #ccc;border-radius:7px;font-size:12px;line-height:1.35;margin-top:9px}.actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}button.action{flex:1 1 30%;padding:9px 7px;border:0;border-radius:7px;cursor:pointer;font-weight:700;font-size:11px}.primary{background:#222;color:#fff}.secondary{background:#dedede;color:#222}.danger{background:#a9152a;color:#fff}.outline{background:#fff;color:#a9152a;border:1px solid #a9152a!important}.muted{background:#eceff1;color:#444}.mini{font-size:10px;color:#777;margin:-2px 0 10px;line-height:1.35}.status{font-size:10px;color:#607d8b;margin-top:6px;min-height:14px}.loan-row{border:1px solid #e2e2e2;border-radius:8px;padding:9px;margin-top:8px;background:#fafafa}.loan-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:7px}.loan-title{font-size:11px;font-weight:700}.remove-loan{border:0;background:transparent;color:#a9152a;cursor:pointer;font-size:11px;font-weight:700;padding:2px 4px}.add-loan{width:100%;margin-top:8px;padding:8px;border:1px dashed #aaa;border-radius:7px;background:#fff;cursor:pointer;font-weight:700;color:#444;font-size:11px}.badge{display:inline-block;padding:3px 6px;border-radius:999px;background:#f2e6e9;color:#8d1024;font-size:9px;font-weight:700;margin-left:5px}.section-title{display:flex;align-items:center;gap:4px}.notice{padding:8px 9px;background:#fff7e8;border:1px solid #ead7ac;border-radius:7px;font-size:10px;color:#675526;line-height:1.35;margin-top:8px}.emerix-import{width:100%;padding:10px 11px;margin:0 0 10px;border:1px solid #a9152a;border-radius:8px;background:#fff;color:#a9152a;font-size:11px;font-weight:700;cursor:pointer}.emerix-import:hover{background:#faf2f4}.emerix-import:disabled{opacity:.55;cursor:wait}.emerix-note{font-size:10px;color:#666;margin:-3px 0 10px;line-height:1.35}.imported-grid{margin-top:10px;padding-top:9px;border-top:1px dashed #ddd}.imported-grid input[readonly]{background:#f4f5f6;color:#555}
+
+
+html,body{min-height:100%;width:100%;margin:0}
+body{width:auto!important;background:#f5f6f8;overflow-x:hidden}
+.dashboard-shell{min-height:100vh;display:grid;grid-template-columns:230px minmax(0,1fr)}
+.sidebar{position:sticky;top:0;height:100vh;background:#17191d;color:#fff;padding:18px 14px;display:flex;flex-direction:column;border-right:1px solid #292c31}
+.brand{display:flex;align-items:center;gap:11px;padding:4px 8px 20px}
+.brand img{width:38px;height:38px;object-fit:contain}
+.brand-copy strong{font-size:17px;display:block}
+.brand-copy span{font-size:10px;color:#aeb4bd}
+.nav-label{font-size:9px;text-transform:uppercase;letter-spacing:.12em;color:#7e8794;padding:12px 10px 6px;font-weight:700}
+.nav-btn{width:100%;border:0;background:transparent;color:#cdd2d9;text-align:left;padding:10px 11px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:650;margin:2px 0;display:flex;align-items:center;gap:10px}
+.nav-btn:hover{background:#24272d;color:#fff}
+.nav-btn.active{background:#a9152a;color:#fff}
+.nav-icon{width:18px;text-align:center;font-size:14px}
+.sidebar-bottom-actions{margin-top:auto;padding:14px 0 4px}.sidebar-foot{margin-top:0;padding:8px 10px 2px;font-size:9px;color:#777f8a;line-height:1.45}.updates-nav-btn{border:1px solid #33373e;background:#202329}.updates-nav-btn.active{border-color:#a9152a;background:#a9152a}
+.dashboard-main{min-width:0}
+.topbar{height:70px;background:#fff;border-bottom:1px solid #e1e3e6;display:flex;align-items:center;justify-content:space-between;padding:0 28px;position:sticky;top:0;z-index:30}
+.topbar h1{font-size:19px;margin:0 0 3px}
+.topbar p{font-size:10px;color:#777;margin:0}
+.topbar-badge{font-size:10px;padding:6px 9px;background:#f3e5e8;color:#8c1024;border-radius:999px;font-weight:700}
+#financeWorkspace{min-height:calc(100vh - 70px)}
+.mode-wrap{display:none!important}
+.phase-tabs{top:70px!important;padding:0 26px;grid-template-columns:180px 180px;justify-content:start;gap:2px}
+.phase-tab{font-size:12px}
+.panel{padding:22px 28px 42px!important;max-width:1180px}
+.card{padding:17px!important;border-radius:11px!important;box-shadow:0 1px 2px rgba(20,24,30,.03)}
+.card h2{font-size:14px!important}
+.grid{gap:12px!important}
+label{font-size:11px!important}
+input{font-size:13px!important;padding:9px!important}
+textarea{min-height:190px!important;font-size:13px!important}
+button.action,.emerix-import,.add-loan{font-size:12px!important}
+.standalone-view{display:none;padding:26px 28px 50px;max-width:1180px}
+.standalone-view.active{display:block}
+.hero-card{background:#fff;border:1px solid #e0e3e7;border-radius:13px;padding:24px;margin-bottom:16px}
+.hero-card h2{font-size:20px;margin:0 0 7px}
+.hero-card p{font-size:12px;color:#666;line-height:1.55;margin:0}
+.integration-box{margin-top:18px;padding:16px;border:1px dashed #c8cdd4;background:#fafbfc;border-radius:10px}
+.integration-box code{font-size:11px;background:#eef0f3;padding:2px 5px;border-radius:4px}
+.history-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.history-toolbar h2{margin:0;font-size:20px}
+.history-toolbar button{border:1px solid #d0d4da;background:#fff;border-radius:8px;padding:8px 11px;cursor:pointer;font-size:11px;font-weight:700}
+.history-list{display:grid;gap:10px}.history-search-card{background:#fff;border:1px solid #e1e3e6;border-radius:11px;padding:13px 14px;margin-bottom:14px}.history-search-card label{font-size:10px;font-weight:700;color:#555;margin-bottom:6px}.history-search-card input{max-width:360px;background:#fff}
+.history-item{background:#fff;border:1px solid #e1e3e6;border-radius:11px;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.history-main{min-width:0}
+.history-type{font-size:13px;font-weight:750;margin-bottom:4px}
+.history-meta{font-size:10px;color:#777;line-height:1.45}
+.history-phase{display:inline-block;font-size:9px;padding:4px 7px;border-radius:999px;background:#f2e6e9;color:#8d1024;font-weight:700;margin-left:6px}
+.empty-state{padding:34px;background:#fff;border:1px solid #e1e3e6;border-radius:11px;text-align:center;color:#777;font-size:12px}
+.module-ready{display:inline-block;margin-top:12px;padding:5px 8px;background:#e9f4ed;color:#29643c;border-radius:999px;font-size:10px;font-weight:700}
+@media(max-width:900px){
+  .dashboard-shell{grid-template-columns:180px minmax(0,1fr)}
+  .sidebar{padding-left:8px;padding-right:8px}
+  .panel,.standalone-view{padding-left:18px!important;padding-right:18px!important}
+}
+</style>
+</head>
+<body>
+<div class="dashboard-shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="icon48.png" alt="Speecher">
+      <div class="brand-copy"><strong>Speecher</strong><span>Speech Automation</span></div>
+    </div>
+
+    <div class="nav-label">Operaciones</div>
+    <button class="nav-btn active" data-module="refi"><span class="nav-icon">R</span> Refinanciación</button>
+    <button class="nav-btn" data-module="reestru"><span class="nav-icon">E</span> Reestructuración</button>
+    <button class="nav-btn" data-module="prestamos"><span class="nav-icon">P</span> Préstamos</button>
+
+    <div class="nav-label">Actividad</div>
+    <button class="nav-btn" data-module="historial"><span class="nav-icon">◷</span> Historial</button>
+
+    <div class="sidebar-bottom-actions">
+      <button class="nav-btn updates-nav-btn" data-module="updates"><span class="nav-icon">↻</span> Actualizaciones</button>
+    </div>
+
+    <div class="sidebar-foot">
+      Los borradores de Refi y Reestru permanecen guardados localmente mientras trabajás.
+    </div>
+  </aside>
+
+  <main class="dashboard-main">
+    <header class="topbar">
+      <div>
+        <h1 id="workspaceTitle">Refinanciación</h1>
+        <p id="workspaceSubtitle">Importá desde Emerix y completá solo los campos marcados como manuales cuando correspondan.</p>
+      </div>
+      <div class="topbar-badge">Speecher 6.5.2</div>
+    </header>
+
+    <div id="financeWorkspace">
+      
+<div class="mode-wrap"><div class="mode-switch"><button class="mode-btn active" data-mode="refi">Refinanciación</button><button class="mode-btn" data-mode="reestru">Reestructuración</button></div></div>
+<div class="phase-tabs"><button class="phase-tab active" data-phase="oferta">1 · Ofrecimiento</button><button class="phase-tab" data-phase="venta">2 · Venta</button></div>
+
+<!-- REFINANCIACION OFERTA -->
+<section id="refi-oferta" class="panel active">
+  <div class="card"><h2>Plan a ofrecer</h2><div class="mini">Carga rápida para consultar si el cliente desea avanzar.</div>
+    <button id="r_import_emerix_offer" class="emerix-import">↻ Importar desde Emerix</button><div class="emerix-note">Busca la ventana de refinanciación abierta en Emerix y completa el plan y los productos seleccionados.</div>
+    <div class="grid">
+      <div><label>Cantidad de cuotas</label><input id="r_o_cuotas" type="number" placeholder="Ej. 24"></div>
+      <div><label>Valor de cuota</label><input id="r_o_cuota" placeholder="Ej. 185000"></div>
+      <div><label>CFTEA (%)</label><input id="r_o_cftea" placeholder="Ej. 78,45"></div>
+      <div><label>Día de vencimiento</label><input id="r_o_dia" placeholder="Ej. 10"></div>
+    </div>
+    <div class="actions"><button id="r_o_gen" class="action primary">Generar</button><button id="r_o_copy" class="action secondary">Copiar</button><button id="r_o_insert" class="action danger">Insertar</button><button id="r_o_word" class="action outline">Exportar Word</button></div>
+    <textarea id="r_o_out" placeholder="El ofrecimiento aparecerá acá."></textarea><div id="r_o_status" class="status"></div>
+  </div>
+</section>
+
+<!-- REFINANCIACION VENTA -->
+<section id="refi-venta" class="panel">
+  <div class="card"><h2>Datos del plan</h2><div class="mini">Reutiliza automáticamente los datos cargados en Ofrecimiento.</div>
+    <button id="r_import_emerix_sale" class="emerix-import">↻ Importar / actualizar desde Emerix</button><div id="r_import_status" class="status"></div>
+    <div class="notice"><strong>Completar manualmente solo cuando corresponda:</strong> <strong>Número de cuenta</strong> de la tarjeta de crédito y <strong>Caja de ahorro c/subcuenta</strong>.</div>
+    <div class="grid">
+      <div class="full"><label>Nombre cliente · importado desde Emerix</label><input id="r_v_nombre" placeholder="Se completa al importar desde Emerix"></div>
+      <div><label>Cantidad cuotas</label><input id="r_v_cuotas" type="number"></div><div><label>Valor cuota</label><input id="r_v_cuota"></div>
+      <div><label>CFTEA (%)</label><input id="r_v_cftea"></div><div><label>Día vencimiento</label><input id="r_v_dia"></div>
+      <div class="full"><label>Caja de ahorro c/subcuenta · manual</label><input id="r_v_caja" placeholder="Completar solo si corresponde"></div>
+    </div>
+    <div class="grid imported-grid">
+      <div><label>TNA Emerix (informativo)</label><input id="r_emerix_tna" readonly></div>
+      <div><label>Ingresos Emerix (informativo)</label><input id="r_emerix_ingresos" readonly></div>
+    </div>
+  </div>
+  <div class="card"><div class="section-title"><h2>Préstamos personales</h2><span class="badge">Opcional</span></div><div class="mini">Podés agregar cero, uno o varios.</div><div id="rLoans"></div><button id="rAddLoan" class="add-loan">+ Agregar préstamo</button></div>
+  <div class="card"><div class="section-title"><h2>Visa</h2><span class="badge">Opcional</span></div><div class="grid"><div><label>Número de cuenta · manual</label><input id="r_visa_num" placeholder="Número de cuenta"></div><div><label>Deuda</label><input id="r_visa_deuda"></div></div></div>
+  <div class="card"><div class="section-title"><h2>Mastercard</h2><span class="badge">Opcional</span></div><div class="grid"><div><label>Número de cuenta · manual</label><input id="r_master_num" placeholder="Número de cuenta"></div><div><label>Deuda</label><input id="r_master_deuda"></div></div></div>
+  <div class="card"><div class="section-title"><h2>Cuenta Corriente</h2><span class="badge">Opcional</span></div><div class="grid"><div><label>Nro cuenta</label><input id="r_cc_num"></div><div><label>Subcuenta</label><input id="r_cc_sub"></div><div class="full"><label>Deuda</label><input id="r_cc_deuda"></div></div></div>
+  <div class="card"><h2>Totales y fechas</h2><div class="grid"><div><label>Deuda total</label><input id="r_total"></div><div><label>Primera cuota</label><input id="r_primera"></div><div><label>Mes última cuota</label><input id="r_ult_mes"></div><div><label>Año última cuota</label><input id="r_ult_anio"></div><div class="full"><label>Primer vencimiento</label><input id="r_primer_venc"></div></div>
+    <div class="actions"><button id="r_v_gen" class="action primary">Generar venta</button><button id="r_v_copy" class="action secondary">Copiar</button><button id="r_v_insert" class="action danger">Insertar</button><button id="r_v_word" class="action outline">Exportar Word</button><button id="r_clear" class="action muted">Nueva operación</button></div>
+    <textarea id="r_v_out" placeholder="El speech de venta aparecerá acá."></textarea><div id="r_v_status" class="status"></div>
+  </div>
+</section>
+
+<!-- REESTRUCTURACION OFERTA -->
+<section id="reestru-oferta" class="panel">
+  <div class="card"><h2>Plan a ofrecer · Reestructuración</h2><div class="mini">La reestructuración usa TNA y CFTEA, tal como figura en el speech corregido.</div>
+    <button id="s_import_emerix_offer" class="emerix-import">↻ Importar desde Emerix</button><div class="emerix-note">Busca la ventana emergente de Reestructuración de Emerix y completa cuotas, cuota, TNA, CFTEA y primer vencimiento.</div>
+    <div class="grid">
+      <div><label>Cantidad de cuotas</label><input id="s_o_cuotas" type="number" placeholder="Ej. 36"></div>
+      <div><label>Valor de cuota</label><input id="s_o_cuota" placeholder="Ej. 210000"></div>
+      <div><label>TNA (%)</label><input id="s_o_tna" placeholder="Ej. 65,00"></div>
+      <div><label>CFTEA (%)</label><input id="s_o_cftea" placeholder="Ej. 112,30"></div>
+    </div>
+    <div class="actions"><button id="s_o_gen" class="action primary">Generar</button><button id="s_o_copy" class="action secondary">Copiar</button><button id="s_o_insert" class="action danger">Insertar</button><button id="s_o_word" class="action outline">Exportar Word</button></div>
+    <textarea id="s_o_out" placeholder="El ofrecimiento de reestructuración aparecerá acá."></textarea><div id="s_o_status" class="status"></div>
+  </div>
+</section>
+
+<!-- REESTRUCTURACION VENTA -->
+<section id="reestru-venta" class="panel">
+  <div class="card"><h2>Datos del plan</h2><div class="mini">Cuotas, valor y tasas se copian automáticamente desde Ofrecimiento.</div>
+    <button id="s_import_emerix_sale" class="emerix-import">↻ Importar / actualizar desde Emerix</button><div id="s_import_status" class="status"></div>
+    <div class="notice"><strong>Completar manualmente solo cuando corresponda:</strong> <strong>fecha de alta de los préstamos</strong>, <strong>Número de cuenta</strong> de la tarjeta de crédito, <strong>Caja de ahorro</strong> y <strong>Subcuenta</strong>.</div>
+    <div class="grid">
+      <div class="full"><label>Nombre cliente · importado desde Emerix</label><input id="s_v_nombre" placeholder="Se completa al importar desde Emerix"></div>
+      <div><label>Cantidad cuotas</label><input id="s_v_cuotas" type="number"></div><div><label>Valor cuota</label><input id="s_v_cuota"></div>
+      <div><label>TNA (%)</label><input id="s_v_tna"></div><div><label>CFTEA (%)</label><input id="s_v_cftea"></div>
+      <div class="full"><label>Día vencimiento mensual</label><input id="s_v_dia"></div>
+    </div>
+  </div>
+  <div class="card"><div class="section-title"><h2>Préstamos personales</h2><span class="badge">Opcional</span></div><div class="mini">Emerix importa número de operación y deuda de los préstamos detectados. La fecha de alta se completa manualmente.</div><div id="sLoans"></div><button id="sAddLoan" class="add-loan">+ Agregar préstamo</button></div>
+  <div class="card"><div class="section-title"><h2>Visa</h2><span class="badge">Opcional</span></div><div class="grid"><div><label>Número de cuenta · manual</label><input id="s_visa_num" placeholder="Número de cuenta"></div><div><label>Deuda</label><input id="s_visa_deuda"></div></div></div>
+  <div class="card"><div class="section-title"><h2>Mastercard</h2><span class="badge">Opcional</span></div><div class="grid"><div><label>Número de cuenta · manual</label><input id="s_master_num" placeholder="Número de cuenta"></div><div><label>Deuda</label><input id="s_master_deuda"></div></div><div class="notice">Los avisos específicos sobre consumos pendientes, reducción del 50% del límite y no utilización por 6 días hábiles se agregan únicamente cuando cargás alguna tarjeta.</div></div>
+  <div class="card"><h2>Resumen y débito</h2><div class="grid"><div><label>Monto total financiación · importado desde Emerix</label><input id="s_total"></div><div><label>Primera cuota</label><input id="s_primera"></div><div><label>Primer vencimiento</label><input id="s_primer_venc"></div><div><label>Caja de ahorro Nro · manual</label><input id="s_caja" placeholder="Completar manualmente"></div><div class="full"><label>Subcuenta · manual</label><input id="s_subcuenta" placeholder="Completar manualmente"></div></div>
+    <div class="notice"><strong>Importante:</strong> el monto total se importa desde Emerix. En esta sección solo se completan manualmente, cuando correspondan, <strong>Caja de ahorro</strong> y <strong>Subcuenta</strong>.</div>
+    <div class="actions"><button id="s_v_gen" class="action primary">Generar venta</button><button id="s_v_copy" class="action secondary">Copiar</button><button id="s_v_insert" class="action danger">Insertar</button><button id="s_v_word" class="action outline">Exportar Word</button><button id="s_clear" class="action muted">Nueva operación</button></div>
+    <textarea id="s_v_out" placeholder="El speech de venta de reestructuración aparecerá acá."></textarea><div id="s_v_status" class="status"></div>
+  </div>
+</section>
+
+    </div>
+
+    <section id="prestamosView" class="standalone-view">
+      <div id="prestamos-root"></div>
+    </section>
+
+    <section id="updatesView" class="standalone-view">
+      <div id="updates-root"></div>
+    </section>
+
+    <section id="historialView" class="standalone-view">
+      <div class="history-toolbar">
+        <div>
+          <h2>Historial</h2>
+          <div class="mini">Los registros de interacciones y los planes de financiación se almacenan en módulos y claves independientes.</div>
+        </div>
+      </div>
+
+      <div class="history-subtabs" role="tablist" aria-label="Tipos de historial">
+        <button class="history-subtab active" data-history-tab="interacciones">Interacciones</button>
+        <button class="history-subtab" data-history-tab="operaciones">Refi / Reestru / Préstamos</button>
+      </div>
+
+      <div id="historyInteractionsPanel" class="history-panel active">
+        <div id="interaction-history-root"></div>
+      </div>
+
+      <div id="historyOperationsPanel" class="history-panel">
+        <div class="history-toolbar">
+          <div>
+            <h2>Historial de operaciones</h2>
+            <div class="mini">Registro local por documento. Guarda DNI/tipo de documento y datos generales del plan; no guarda nombre, números de tarjeta, cuentas ni texto completo del speech.</div>
+          </div>
+          <button id="clearHistory">Limpiar operaciones</button>
+        </div>
+
+        <div class="history-search-card">
+          <label for="historySearch">Buscar por DNI / documento</label>
+          <input
+            id="historySearch"
+            type="search"
+            inputmode="numeric"
+            autocomplete="off"
+            placeholder="Ej. 5160434"
+          >
+        </div>
+        <div id="historyList" class="history-list"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="modules/finance/finance.js"></script>
+<script src="modules/prestamos/prestamos.js"></script>
+<script src="modules/crm/history.js"></script>
+<script src="modules/updates/updates.js"></script>
+<script src="modules/shell/app-shell.js"></script>
+</body>
+</html>

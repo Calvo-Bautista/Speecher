@@ -1,0 +1,63 @@
+{
+  "manifest_version": 3,
+  "name": "Speecher",
+  "version": "6.5.2",
+  "description": "Speecher integra carga de interacciones CRM, Refinanciación, Reestructuración, Préstamos, historiales y un módulo de actualizaciones en una única extensión.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "downloads",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://*.my.connect.aws/*",
+    "https://*.amazonaws.com/connect/*",
+    "https://supervielle.crm.dynamics.com/*"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "action": {
+    "default_title": "Speecher",
+    "default_popup": "modules/crm/popup/popup.html",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png"
+    }
+  },
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.my.connect.aws/*",
+        "https://*.amazonaws.com/connect/*"
+      ],
+      "js": [
+        "modules/crm/content/connect.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://supervielle.crm.dynamics.com/*"
+      ],
+      "js": [
+        "modules/crm/content/crm.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAryvP0CE2dKTA9VX7dY4g+3yDsBDYZApXq37LLbSHMiAzpCvOmmKaZL7dhYY22BYPmwzTJpSPti3SW4fqgvhHs4Cv1KlTyd9rkWOx855nuPyIWfoM3/8JGa+my6VU7OOIa/kwEd6HRnRY/SUqqddpL3a5llDy8a5TXvf5XUCe3pxnRrAm6IJI3Zfv8qxMFWer4KSUZCvz9sDaPUdiK31tfyQ9WJEzWl3TqM4YlsLLnZ3p9zLqwLTC9fp9KmmSzBtDB9RTWeDi8MSd34X88i/YBpU+cSeiPbLs+6j+Exa3DNV7AFuMKnUFwr19q7ULJD9+JVLserjJWUhpnisuCxVZ0QIDAQAB"
+}

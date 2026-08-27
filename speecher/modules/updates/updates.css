@@ -1,0 +1,20 @@
+.updates-wrap{display:grid;gap:16px;max-width:1050px}
+.updates-intro{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;background:#fff;border:1px solid #e0e3e7;border-radius:13px;padding:22px}
+.updates-intro h2{font-size:20px;margin:0 0 7px;color:#202124}
+.updates-intro p{font-size:12px;color:#666;line-height:1.55;margin:0;max-width:690px}
+.updates-download{border:0;border-radius:9px;background:#a9152a;color:#fff;padding:11px 16px;font-size:12px;font-weight:750;cursor:pointer;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.updates-download:hover{background:#8f1224}
+.updates-download:focus-visible{outline:3px solid rgba(169,21,42,.22);outline-offset:2px}
+.updates-grid{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr);gap:16px;align-items:start}
+.updates-card{background:#fff;border:1px solid #e0e3e7;border-radius:13px;padding:20px}
+.updates-card h3{font-size:15px;margin:0 0 14px;color:#202124}
+.update-steps{display:grid;gap:12px;margin:0;padding:0;list-style:none;counter-reset:update-step}
+.update-step{counter-increment:update-step;display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px;align-items:start}
+.update-step::before{content:counter(update-step);width:28px;height:28px;border-radius:8px;background:#f3e5e8;color:#8d1024;display:grid;place-items:center;font-size:11px;font-weight:800}
+.update-step strong{display:block;font-size:12px;margin:1px 0 3px;color:#272a2f}
+.update-step span{display:block;font-size:11px;color:#6f747c;line-height:1.45}
+.update-step code{background:#f1f2f4;border-radius:5px;padding:2px 5px;font-size:10px;color:#3e434a}
+.updates-video{width:100%;display:block;border-radius:10px;background:#111;aspect-ratio:16/10;object-fit:contain}
+.updates-video-note{font-size:10px;color:#777;margin:9px 0 0;line-height:1.4}
+.updates-safety{padding:11px 12px;border-radius:9px;background:#fff7e8;border:1px solid #ead7ac;color:#675526;font-size:10px;line-height:1.5}
+@media(max-width:920px){.updates-intro{flex-direction:column}.updates-grid{grid-template-columns:1fr}.updates-download{width:100%}}

@@ -1,0 +1,762 @@
+const CRM_SELECTORS = {
+	modalHeader: ['h2', '.modal-title'],
+	interactionSection: ['section[aria-label="Detalles de la interacción"]'],
+	fields: {
+		origenDataId: 'spv_originid',
+		productoDataId: 'spv_productid',
+		motivoDataId: 'spv_reasonid',
+		plataformaDataId: 'spv_platform',
+		descripcionDataId: 'spv_description',
+		exposicion: [
+			'[data-id="description"] textarea[aria-label="Exposición del cliente"]',
+			'[data-id="description"] textarea[data-id="description.fieldControl-text-box-text"]',
+			'textarea[aria-label="Exposición del cliente"]',
+		],
+	},
+	saveButton: [
+		'button[aria-label="Guardar y cerrar"]',
+		'button[data-testid="save-and-close"]',
+		'button',
+	],
+};
+
+const AUTOMATION_CONFIG = {
+	autoSaveEnabled: false,
+	autoSaveDelayMs: 2000,
+};
+
+const FIELD_LABELS = {
+	spv_originid: 'Origen',
+	spv_productid: 'Producto',
+	spv_reasonid: 'Motivo',
+	spv_platform: 'Plataforma',
+	spv_description: 'Descripcion',
+};
+
+let hydrateInFlight = false;
+let lastAppliedFingerprint = '';
+let dismissedFingerprint = '';
+let extensionContextAlive = true;
+let observer = null;
+let hydrateInterval = null;
+
+function markContextInvalidated() {
+	extensionContextAlive = false;
+	if (observer) observer.disconnect();
+	if (hydrateInterval) clearInterval(hydrateInterval);
+}
+
+function normalizeForMatch(text) {
+	return (text || '')
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase();
+}
+
+function showToast(message, kind = 'info') {
+	const id = 'copilot-interaccion-toast';
+	const existing = document.getElementById(id);
+	if (existing) existing.remove();
+
+	const toast = document.createElement('div');
+	toast.id = id;
+	toast.textContent = message;
+	toast.style.position = 'fixed';
+	toast.style.top = '16px';
+	toast.style.right = '16px';
+	toast.style.zIndex = '2147483647';
+	toast.style.padding = '10px 12px';
+	toast.style.borderRadius = '8px';
+	toast.style.color = '#fff';
+	toast.style.fontFamily = 'Segoe UI, sans-serif';
+	toast.style.fontSize = '12px';
+	toast.style.background = kind === 'error' ? '#b91c1c' : '#1d4ed8';
+	document.body.appendChild(toast);
+
+	setTimeout(() => {
+		toast.remove();
+	}, 2200);
+}
+
+function runtimeReady() {
+	try {
+		return Boolean(globalThis.chrome?.runtime?.id);
+	} catch (_error) {
+		markContextInvalidated();
+		return false;
+	}
+}
+
+function safeSendMessage(message, onResponse) {
+	if (!runtimeReady()) {
+		extensionContextAlive = false;
+		return false;
+	}
+
+	try {
+		chrome.runtime.sendMessage(message, (response) => {
+			let runtimeError = null;
+			try {
+				runtimeError = chrome.runtime?.lastError;
+			} catch (_error) {
+				markContextInvalidated();
+				return;
+			}
+
+			if (runtimeError) {
+				const text = (runtimeError.message || '').toLowerCase();
+				if (
+					text.includes('context invalidated') ||
+					text.includes('receiving end does not exist')
+				) {
+					markContextInvalidated();
+				}
+				return;
+			}
+
+			if (typeof onResponse === 'function') {
+				onResponse(response);
+			}
+		});
+		return true;
+	} catch (error) {
+		const text = String(error || '').toLowerCase();
+		if (text.includes('context invalidated')) {
+			markContextInvalidated();
+		}
+		return false;
+	}
+}
+
+function safeRun(fn) {
+	try {
+		fn();
+	} catch (error) {
+		const text = String(error || '').toLowerCase();
+		if (text.includes('context invalidated')) {
+			markContextInvalidated();
+			return;
+		}
+		throw error;
+	}
+}
+
+function queryFirst(selectors, root = document) {
+	for (const selector of selectors) {
+		const node = root.querySelector(selector);
+		if (node) return node;
+	}
+	return null;
+}
+
+function delay(ms) {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitFor(fn, timeoutMs = 1800, intervalMs = 120) {
+	const start = Date.now();
+	while (Date.now() - start < timeoutMs) {
+		const value = fn();
+		if (value) return value;
+		await delay(intervalMs);
+	}
+	return null;
+}
+
+function setNativeInputValue(input, value) {
+	if (!input) return;
+	const prototype = Object.getPrototypeOf(input);
+	const descriptor = Object.getOwnPropertyDescriptor(prototype, 'value');
+	if (descriptor?.set) {
+		descriptor.set.call(input, value);
+	} else {
+		input.value = value;
+	}
+}
+
+function clickElement(element) {
+	if (!element) return;
+	element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+	element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+	element.click();
+}
+
+function findSaveButton() {
+	for (const selector of CRM_SELECTORS.saveButton) {
+		const all = Array.from(document.querySelectorAll(selector));
+		const byText = all.find((btn) =>
+			/guardar|save/i.test((btn.textContent || '').trim()),
+		);
+		if (byText) return byText;
+	}
+	return null;
+}
+
+function setInputValue(input, value) {
+	if (!input || value == null) return;
+	input.focus();
+	setNativeInputValue(input, value);
+	input.dispatchEvent(new Event('input', { bubbles: true }));
+	input.dispatchEvent(new Event('change', { bubbles: true }));
+	input.dispatchEvent(
+		new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+	);
+}
+
+function getFieldRootByDataId(fieldDataId) {
+	return document.querySelector(`[data-id="${fieldDataId}"]`);
+}
+
+function getFieldLabel(fieldDataId) {
+	return FIELD_LABELS[fieldDataId] || fieldDataId;
+}
+
+function findLookupInputByFieldDataId(fieldDataId) {
+	const root = getFieldRootByDataId(fieldDataId);
+	const label = getFieldLabel(fieldDataId);
+
+	const local = root
+		? root.querySelector(
+				`input[data-id*="LookupResultsDropdown_${fieldDataId}_textInputBox_with_filter_new"]`,
+			) ||
+			root.querySelector(
+				'input[role="combobox"][data-id*="textInputBox_with_filter_new"]',
+			) ||
+			root.querySelector('input[role="combobox"]')
+		: null;
+
+	if (local) return local;
+
+	return (
+		document.querySelector(
+			`input[role="combobox"][aria-label*="${label}"]`,
+		) ||
+		document.querySelector(
+			`input[data-id*="LookupResultsDropdown_${fieldDataId}_textInputBox_with_filter_new"]`,
+		)
+	);
+}
+
+function findLookupSearchButtonByFieldDataId(fieldDataId) {
+	const root = getFieldRootByDataId(fieldDataId);
+	const label = getFieldLabel(fieldDataId);
+
+	const local = root
+		? root.querySelector(
+				`button[data-id*="LookupResultsDropdown_${fieldDataId}_search"]`,
+			) ||
+			root.querySelector('button[data-id*="LookupResultsDropdown"][aria-label*="Buscar"]')
+		: null;
+
+	if (local) return local;
+
+	return (
+		document.querySelector(
+			`button[data-id*="LookupResultsDropdown_${fieldDataId}_search"]`,
+		) ||
+		document.querySelector(
+			`button[aria-label*="Buscar registros para el campo ${label}"]`,
+		)
+	);
+}
+
+function clearLookupSelection(fieldDataId) {
+	const root = getFieldRootByDataId(fieldDataId);
+	if (!root) return;
+
+	const deleteButtons = Array.from(
+		root.querySelectorAll('button[data-id*="selected_tag_delete"]'),
+	);
+	for (const button of deleteButtons) {
+		clickElement(button);
+	}
+}
+
+function getLookupCandidates(fieldDataId, root) {
+	const scopedSelectors = [
+		`[data-id*="LookupResultsDropdown_${fieldDataId}_"] [role="option"]`,
+		`[data-id*="LookupResultsDropdown_${fieldDataId}_"] [role="treeitem"]`,
+		`[data-id*="LookupResultsDropdown_${fieldDataId}_"] li`,
+		`[data-id*="LookupResultsDropdown_${fieldDataId}_"] [title]`,
+		`[data-id*="${fieldDataId}.fieldControl-Lookup"] [role="option"]`,
+		`[data-id*="${fieldDataId}.fieldControl-Lookup"] [role="treeitem"]`,
+	];
+
+	const local = root
+		? Array.from(root.querySelectorAll('[role="option"], [role="treeitem"], li, [title]'))
+		: [];
+	const scopedGlobal = Array.from(
+		document.querySelectorAll(scopedSelectors.join(',')),
+	);
+
+	return [...local, ...scopedGlobal];
+}
+
+function hasLookupSelection(fieldDataId, value) {
+	const root = getFieldRootByDataId(fieldDataId);
+	if (!root) return false;
+
+	const selectedTextNodes = Array.from(
+		root.querySelectorAll(
+			`[data-id*="LookupResultsDropdown_${fieldDataId}_selected_tag_text"], [data-id*="selected_tag_text"]`,
+		),
+	);
+	if (!value) return selectedTextNodes.length > 0;
+
+	const wanted = normalizeForMatch(value);
+	return selectedTextNodes.some((node) => {
+		const text = normalizeForMatch(node.textContent || node.getAttribute('title') || '');
+		return text.includes(wanted);
+	});
+}
+
+function getCurrentSelectedLookupText(fieldDataId) {
+	const root = getFieldRootByDataId(fieldDataId);
+	if (!root) return '';
+
+	const node = root.querySelector('[data-id*="selected_tag_text"]');
+	return normalizeForMatch(node?.textContent || node?.getAttribute('title') || '');
+}
+
+function extractNodeText(node) {
+	return normalizeForMatch(
+		node.getAttribute('aria-label') ||
+			node.getAttribute('title') ||
+			node.textContent ||
+			'',
+	);
+}
+
+function tokenScore(text, wanted) {
+	const wantedTokens = wanted.split(/\s+/).filter(Boolean);
+	if (wantedTokens.length === 0) return 0;
+
+	const hits = wantedTokens.reduce(
+		(acc, token) => acc + (text.includes(token) ? 1 : 0),
+		0,
+	);
+	const coverage = hits / wantedTokens.length;
+	const lengthPenalty = Math.abs(text.length - wanted.length) / 100;
+	return coverage - lengthPenalty;
+}
+
+function tryPickVisibleLookupOption(fieldDataId, value) {
+	const wanted = normalizeForMatch(value);
+	const wantedTokens = wanted.split(/\s+/).filter(Boolean);
+	const strongWantedTokens = wantedTokens.filter(
+		(token) => token.length >= 5 && token !== 'tarjeta',
+	);
+	const root = getFieldRootByDataId(fieldDataId);
+	const candidates = getLookupCandidates(fieldDataId, root);
+	const exactMatch = candidates.find((node) => {
+		if (!(node instanceof HTMLElement)) return false;
+		if (node.offsetParent === null) return false;
+		const text = extractNodeText(node);
+		return text === wanted || text.startsWith(`${wanted} `);
+	});
+
+	const containsCandidates = candidates.filter((node) => {
+		if (!(node instanceof HTMLElement)) return false;
+		if (node.offsetParent === null) return false;
+		const text = extractNodeText(node);
+		if (strongWantedTokens.length > 0) {
+			return strongWantedTokens.every((token) => text.includes(token));
+		}
+		return text.includes(wanted);
+	});
+
+	const containsMatch = containsCandidates
+		.map((node) => ({ node, score: tokenScore(extractNodeText(node), wanted) }))
+		.sort((a, b) => b.score - a.score)[0]?.node;
+
+	const match = exactMatch || containsMatch;
+
+	if (match) {
+		clickElement(match);
+		return true;
+	}
+
+	return false;
+}
+
+async function setLookupValue(fieldDataId, value) {
+	if (!value) return { ok: false, reason: 'empty_value' };
+	const searchBtn = findLookupSearchButtonByFieldDataId(fieldDataId);
+
+	clearLookupSelection(fieldDataId);
+	if (searchBtn) {
+		clickElement(searchBtn);
+	}
+
+	let input = findLookupInputByFieldDataId(fieldDataId);
+	if (!input) {
+		input = await waitFor(() => findLookupInputByFieldDataId(fieldDataId), 1200, 120);
+	}
+
+	// Some lookups start without visible input (selected chip mode).
+	if (!input) {
+		const pickedNoInput = await waitFor(
+			() => tryPickVisibleLookupOption(fieldDataId, value),
+			1600,
+			120,
+		);
+		if (!pickedNoInput || !hasLookupSelection(fieldDataId, value)) {
+			return { ok: false, reason: 'input_not_found' };
+		}
+		return { ok: true, reason: 'picked_without_input' };
+	}
+
+	input.focus();
+	input.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+	input.dispatchEvent(
+		new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true }),
+	);
+	input.dispatchEvent(
+		new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }),
+	);
+
+	setNativeInputValue(input, '');
+	input.dispatchEvent(new Event('input', { bubbles: true }));
+
+	setNativeInputValue(input, value);
+	input.dispatchEvent(new Event('input', { bubbles: true }));
+	input.dispatchEvent(new Event('change', { bubbles: true }));
+	input.dispatchEvent(
+		new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+	);
+
+	await delay(260);
+	const picked = await waitFor(
+		() => tryPickVisibleLookupOption(fieldDataId, value),
+		2200,
+		140,
+	);
+	if (!picked) {
+		input.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+		);
+		input.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+		);
+		await delay(380);
+		if (!hasLookupSelection(fieldDataId, value)) {
+			clearLookupSelection(fieldDataId);
+			const selected = getCurrentSelectedLookupText(fieldDataId);
+			return {
+				ok: false,
+				reason: selected ? `no_option_selected_selected:${selected}` : 'no_option_selected',
+			};
+		}
+		return { ok: true, reason: 'selected_by_keyboard_fallback' };
+	}
+	await delay(260);
+	if (!hasLookupSelection(fieldDataId, value)) {
+		clearLookupSelection(fieldDataId);
+		const selected = getCurrentSelectedLookupText(fieldDataId);
+		return {
+			ok: false,
+			reason: selected ? `click_no_selection_selected:${selected}` : 'click_no_selection',
+		};
+	}
+	return { ok: true, reason: 'picked_visible_option' };
+}
+
+function findFieldInputByLabel(labelText) {
+	const labels = Array.from(document.querySelectorAll('label, span, div'));
+	const wanted = labelText.toLowerCase();
+	for (const node of labels) {
+		const text = (node.textContent || '').trim().toLowerCase();
+		if (!text || text.length > 80 || !text.includes(wanted)) continue;
+
+		const container = node.closest('div, section, form') || node.parentElement;
+		if (!container) continue;
+
+		const input = container.querySelector(
+			'input, textarea, [contenteditable="true"]',
+		);
+		if (input) return input;
+	}
+	return null;
+}
+
+async function fillInteraction(interaction) {
+	const report = [];
+
+	report.push({
+		field: 'Origen',
+		...(await setLookupValue(
+		CRM_SELECTORS.fields.origenDataId,
+		interaction.origen || 'Chat',
+		)),
+	});
+	await delay(220);
+	report.push({
+		field: 'Producto',
+		...(await setLookupValue(
+		CRM_SELECTORS.fields.productoDataId,
+		interaction.producto || 'Tarjeta de Credito',
+		)),
+	});
+	await delay(220);
+	report.push({
+		field: 'Motivo',
+		...(await setLookupValue(
+		CRM_SELECTORS.fields.motivoDataId,
+		interaction.motivo || 'Consulta-Asesoramiento',
+		)),
+	});
+	await delay(220);
+	await delay(220);
+	report.push({
+		field: 'Descripcion',
+		...(await setLookupValue(
+		CRM_SELECTORS.fields.descripcionDataId,
+		interaction.descripcion || 'Estado',
+		)),
+	});
+
+	const exposicionInput =
+		queryFirst(CRM_SELECTORS.fields.exposicion) ||
+		findFieldInputByLabel('exposicion del cliente');
+	setInputValue(exposicionInput, interaction.exposicionCliente || '');
+	report.push({
+		field: 'Exposicion del cliente',
+		ok: Boolean(exposicionInput),
+		reason: exposicionInput ? 'textarea_set' : 'textarea_not_found',
+	});
+
+	return report;
+}
+
+function showConfirmBar(interaction, report = [], fingerprint = '') {
+	if (document.getElementById('copilot-interaccion-confirm')) return;
+
+	const bar = document.createElement('div');
+	bar.id = 'copilot-interaccion-confirm';
+	bar.style.position = 'fixed';
+	bar.style.bottom = '16px';
+	bar.style.right = '16px';
+	bar.style.zIndex = '2147483647';
+	bar.style.padding = '12px';
+	bar.style.background = '#1f2937';
+	bar.style.color = '#ffffff';
+	bar.style.borderRadius = '10px';
+	bar.style.boxShadow = '0 10px 30px rgba(0,0,0,0.25)';
+	bar.style.width = '360px';
+	bar.style.fontFamily = 'Segoe UI, sans-serif';
+
+	const preview = document.createElement('div');
+	preview.style.fontSize = '12px';
+	preview.style.marginBottom = '10px';
+	preview.textContent = `Producto: ${interaction.producto} | Motivo: ${interaction.motivo} | Descripcion: ${interaction.descripcion}`;
+
+	const status = document.createElement('div');
+	status.style.fontSize = '11px';
+	status.style.opacity = '0.95';
+	status.style.marginBottom = '10px';
+	status.textContent = 'Listo para guardar (manual).';
+
+	const detail = document.createElement('div');
+	detail.style.fontSize = '11px';
+	detail.style.opacity = '0.9';
+	detail.style.marginBottom = '10px';
+	detail.style.maxHeight = '92px';
+	detail.style.overflow = 'auto';
+	detail.textContent = report
+		.map((item) => {
+			const reason = item.reason || 'unknown';
+			return `${item.ok ? 'OK' : 'WARN'} ${item.field}: ${reason}`;
+		})
+		.join(' | ');
+
+	const actions = document.createElement('div');
+	actions.style.display = 'flex';
+	actions.style.gap = '8px';
+
+	const accept = document.createElement('button');
+	accept.textContent = 'Guardar ahora';
+	accept.style.flex = '1';
+	accept.style.border = 'none';
+	accept.style.borderRadius = '8px';
+	accept.style.padding = '8px 10px';
+	accept.style.cursor = 'pointer';
+	accept.style.background = '#16a34a';
+	accept.style.color = '#fff';
+
+	const cancel = document.createElement('button');
+	cancel.textContent = 'Cerrar aviso';
+	cancel.style.flex = '1';
+	cancel.style.border = '1px solid #9ca3af';
+	cancel.style.borderRadius = '8px';
+	cancel.style.padding = '8px 10px';
+	cancel.style.cursor = 'pointer';
+	cancel.style.background = '#374151';
+	cancel.style.color = '#fff';
+
+	accept.addEventListener('click', () => {
+		const saveBtn = findSaveButton();
+		if (saveBtn) saveBtn.click();
+
+		safeSendMessage({ type: 'BAP_CLEAR_LATEST_INTERACTION' });
+		bar.remove();
+	});
+
+	cancel.addEventListener('click', () => {
+		dismissedFingerprint = fingerprint;
+		bar.remove();
+	});
+
+	actions.appendChild(accept);
+	actions.appendChild(cancel);
+
+	bar.appendChild(preview);
+	bar.appendChild(status);
+	bar.appendChild(detail);
+	bar.appendChild(actions);
+	document.body.appendChild(bar);
+}
+
+function modalLooksLikeInteraction() {
+	if (queryFirst(CRM_SELECTORS.interactionSection)) return true;
+
+	const headers = Array.from(
+		document.querySelectorAll(CRM_SELECTORS.modalHeader.join(',')),
+	);
+	return headers.some((h) => {
+		const text = normalizeForMatch(h.textContent || '');
+		return (
+			text.includes('interaccion') ||
+			text.includes('interaccion rapida') ||
+			text.includes('creacion rapida')
+		);
+	});
+}
+
+function hydrateFromLatestInteraction() {
+	if (!extensionContextAlive || !modalLooksLikeInteraction() || hydrateInFlight) {
+		return;
+	}
+
+	hydrateInFlight = true;
+	const sent = safeSendMessage({ type: 'BAP_GET_LATEST_INTERACTION' }, (response) => {
+		(async () => {
+			if (!response?.ok || !response.latestInteraction) return;
+
+			const fingerprint = JSON.stringify(response.latestInteraction);
+			if (dismissedFingerprint && dismissedFingerprint === fingerprint) return;
+
+			const confirmVisible = Boolean(
+				document.getElementById('copilot-interaccion-confirm'),
+			);
+			if (confirmVisible && fingerprint === lastAppliedFingerprint) return;
+
+			const report = await fillInteraction(response.latestInteraction);
+			lastAppliedFingerprint = fingerprint;
+			showConfirmBar(response.latestInteraction, report, fingerprint);
+		})()
+			.catch(() => {
+				showToast('Error al completar campos en CRM.', 'error');
+			})
+			.finally(() => {
+				hydrateInFlight = false;
+			});
+	});
+
+	if (!sent) {
+		hydrateInFlight = false;
+	}
+}
+
+
+observer = new MutationObserver(() => {
+	if (!extensionContextAlive) return;
+	safeRun(hydrateFromLatestInteraction);
+});
+
+observer.observe(document.documentElement, {
+	childList: true,
+	subtree: true,
+});
+
+hydrateInterval = setInterval(() => {
+	if (!extensionContextAlive) {
+		clearInterval(hydrateInterval);
+		return;
+	}
+	safeRun(hydrateFromLatestInteraction);
+}, 3000);
+safeRun(hydrateFromLatestInteraction);
+
+// ── Client name reader (called from popup) ────────────────────────
+
+// ── Lector de usuario del CRM (reservado para uso futuro) ─────────────────
+let _cachedUser = null;
+
+function getCurrentCRMUser() {
+	if (_cachedUser) return _cachedUser;
+
+	// Intento 1: elementos del panel de cuenta Microsoft (visibles tras abrirlo al menos una vez)
+	const nameEl  = document.querySelector('#mectrl_currentAccount_primary');
+	const emailEl = document.querySelector('#mectrl_currentAccount_secondary');
+	if (nameEl || emailEl) {
+		_cachedUser = {
+			nombre: (nameEl?.getAttribute('aria-label') || nameEl?.textContent || '').trim(),
+			email:  (emailEl?.textContent || '').trim(),
+		};
+		return _cachedUser;
+	}
+
+	// Intento 2: parsear el login_hint del href del enlace de cuenta (disponible sin abrir el menú)
+	const link  = document.querySelector('#mectrl_viewAccount');
+	const href  = link?.getAttribute('href') || '';
+	const match = href.match(/login_hint=([^&]+)/);
+	if (match) {
+		_cachedUser = { nombre: '', email: decodeURIComponent(match[1]) };
+		return _cachedUser;
+	}
+
+	return { nombre: '', email: '' };
+}
+
+// -- Client name reader (called from popup) ------------------------
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+	if (message?.type === 'BAP_GET_CLIENT_NAME') {
+		try {
+			const node = document.querySelector(
+				'[data-id="spv_customerid.fieldControl-LookupResultsDropdown_spv_customerid_selected_tag_text"]'
+			);
+			const name = (node?.textContent || node?.getAttribute('title') || '').trim();
+
+			const segmentNode = document.querySelector('a[href*="etn=spv_segment"]');
+			// Toma el texto del nodo de segmento
+			const segment = (segmentNode?.textContent || segmentNode?.getAttribute('aria-label') || '').trim();
+
+			sendResponse({ ok: true, name, segment });
+		} catch (_err) {
+			sendResponse({ ok: false, name: '', segment: '' });
+		}
+		return true;
+	}
+
+	// Devuelve los datos del agente logueado en el CRM (para uso futuro)
+	if (message?.type === 'BAP_GET_USER_INFO') {
+		try {
+			sendResponse({ ok: true, ...getCurrentCRMUser() });
+		} catch (_err) {
+			sendResponse({ ok: false, nombre: '', email: '' });
+		}
+		return true;
+	}
+});
+
+// -- Puente para Scraper --------------------------------------------------
+// Como el scraper (scraper.js) corre en MAIN world, no tiene chrome.runtime.
+// Usamos CustomEvents para comunicarle al background cuando va a descargar algo.
+//window.addEventListener('SCRAPER_DOWNLOAD', (e) => {
+/*	console.log('[CRM.JS] Evento SCRAPER_DOWNLOAD recibido:', e.detail);
+	if (e.detail && e.detail.filename) {
+		console.log('[CRM.JS] Enviando BAP_EXPECT_DOWNLOAD a background para:', e.detail.filename);
+		chrome.runtime.sendMessage({ type: 'BAP_EXPECT_DOWNLOAD', filename: e.detail.filename });
+	}
+});*/
+

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Speecher</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="popup-shell">
+    <header class="popup-heading">
+      <div class="brand-lockup">
+        <img class="brand-icon" src="../../../icon48.png" alt="">
+        <div class="brand-copy">
+          <strong>Speecher</strong>
+          <span>Carga de interacción CRM</span>
+        </div>
+      </div>
+      <button id="helpBtn" class="help-btn" title="Ver códigos de producto" aria-label="Ver códigos de producto">?</button>
+    </header>
+
+    <div id="helpPanel" class="help-panel" hidden>
+      <div class="help-panel-header">
+        <strong>Códigos de producto</strong>
+        <button id="helpClose" class="help-close" aria-label="Cerrar">✕</button>
+      </div>
+      <ul class="help-list"></ul>
+    </div>
+
+    <div class="container">
+      <div class="form-group">
+        <label for="productCode">Producto (Código)</label>
+        <input type="text" id="productCode" placeholder="Ej: ca, tc, pp..." autocomplete="off">
+        <small id="productName" class="text-muted"></small>
+      </div>
+
+      <div class="form-group">
+        <label for="description">Descripción</label>
+        <select id="description" disabled>
+          <option value="">Seleccioná un producto primero</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="exposition">Exposición del Cliente</label>
+        <textarea id="exposition" rows="5" placeholder="Motivo de contacto y resolución..."></textarea>
+      </div>
+
+      <div class="actions-stack">
+        <button id="submitBtn" class="primary-btn">Cargar en CRM</button>
+        <button id="openSpeecherBtn" class="speecher-btn">Abrir Speecher</button>
+      </div>
+      <div id="status" class="status-msg" aria-live="polite"></div>
+    </div>
+  </main>
+  <script src="popup.js" type="module"></script>
+</body>
+</html>

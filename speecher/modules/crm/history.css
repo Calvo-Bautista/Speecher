@@ -1,0 +1,16 @@
+.history-subtabs{display:flex;gap:6px;margin:0 0 16px;padding:4px;background:#eceff2;border-radius:10px;width:max-content;max-width:100%}
+.history-subtab{border:0;background:transparent;padding:9px 13px;border-radius:7px;font-size:11px;font-weight:750;color:#636b75;cursor:pointer}
+.history-subtab.active{background:#fff;color:#8d1024;box-shadow:0 1px 4px rgba(0,0,0,.1)}
+.history-panel{display:none}.history-panel.active{display:block}
+.interaction-history-toolbar{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:14px;flex-wrap:wrap}
+.interaction-history-toolbar h3{font-size:18px;margin:0 0 5px}.interaction-history-toolbar p{font-size:10px;color:#777;margin:0;max-width:590px;line-height:1.45}
+.interaction-history-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.interaction-history-actions button,.interaction-day-filter{border:1px solid #d0d4da;background:#fff;border-radius:8px;padding:8px 10px;font-size:10px;font-weight:700;color:#444}
+.interaction-history-actions button{cursor:pointer}.interaction-history-actions button:disabled{opacity:.45;cursor:default}.interaction-history-actions .danger-lite{color:#a9152a;border-color:#e5c7cc}
+.interaction-total{font-size:10px;font-weight:750;color:#23814b;padding:6px 8px;background:#edf8f1;border-radius:999px}
+.interaction-history-list{display:grid;gap:10px}
+.interaction-card{background:#fff;border:1px solid #e1e3e6;border-radius:11px;padding:13px 15px}
+.interaction-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.interaction-index{font-size:11px;font-weight:800;color:#8d1024}.interaction-index span{font-weight:600;color:#8a9098;margin-left:7px}
+.interaction-delete{border:0;background:transparent;color:#a9152a;cursor:pointer;font-weight:800;padding:3px 5px}
+.interaction-field{font-size:10px;color:#626971;line-height:1.55}.interaction-field strong{color:#30353a}.interaction-expo{margin-top:4px}.interaction-expo.expandable{cursor:pointer}.interaction-expo em{font-style:normal;color:#a9152a;font-weight:700;margin-left:3px}
