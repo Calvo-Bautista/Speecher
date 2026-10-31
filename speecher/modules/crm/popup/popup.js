@@ -1,5 +1,12 @@
-import { PRODUCT_MAP } from './data.js';
-import { loadStats, recordUsage, sortedDescriptions, recordLogEntry } from './store.js';
+import {
+  loadCatalog,
+  syncCatalogWithCRM,
+  exportCatalogAsDataJs,
+  loadStats,
+  recordUsage,
+  sortedDescriptions,
+  recordLogEntry
+} from './store.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   const productCodeInput = document.getElementById('productCode');
@@ -12,9 +19,63 @@ document.addEventListener('DOMContentLoaded', () => {
   const helpBtn = document.getElementById('helpBtn');
   const helpPanel = document.getElementById('helpPanel');
   const helpClose = document.getElementById('helpClose');
+  const syncCatalogBtn = document.getElementById('syncCatalogBtn');
+  const catalogMeta = document.getElementById('catalogMeta');
+  const exportDataJsBtn = document.getElementById('exportDataJsBtn');
+  const helpList = helpPanel?.querySelector('.help-list');
 
   let currentStats = {};
+  let currentCatalog = { productMap: {}, descriptions: {} };
+
   loadStats((stats) => { currentStats = stats; });
+
+  function setStatus(message, color) {
+    statusDiv.textContent = message;
+    statusDiv.style.color = color || '#059669';
+  }
+
+  function updateCatalogMeta() {
+    if (!catalogMeta) return;
+    const count = Object.keys(currentCatalog.productMap || {}).length;
+    if (currentCatalog.lastSyncedAt) {
+      const d = new Date(currentCatalog.lastSyncedAt);
+      const dateStr = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      catalogMeta.textContent = `Sincronizado: ${dateStr} (${count} productos)`;
+    } else {
+      catalogMeta.textContent = `Base local inicial (${count} productos)`;
+    }
+  }
+
+  function renderHelpList() {
+    if (!helpList) return;
+    helpList.innerHTML = '';
+    const map = currentCatalog.productMap || {};
+    Object.keys(map).sort((a, b) => a.localeCompare(b)).forEach((code) => {
+      const li = document.createElement('li');
+      const codeEl = document.createElement('code');
+      codeEl.textContent = code;
+      li.append(codeEl, document.createTextNode(` — ${map[code]}`));
+      helpList.appendChild(li);
+    });
+    updateCatalogMeta();
+  }
+
+  function updateDescriptions(code) {
+    descriptionSelect.innerHTML = '';
+    sortedDescriptions(code, currentStats, currentCatalog.descriptions).forEach((desc) => {
+      const opt = document.createElement('option');
+      opt.value = desc;
+      opt.textContent = desc;
+      descriptionSelect.appendChild(opt);
+    });
+    descriptionSelect.disabled = false;
+  }
+
+  // Carga inicial offline-first del catálogo
+  loadCatalog((catalog) => {
+    currentCatalog = catalog;
+    renderHelpList();
+  });
 
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     const tab = tabs[0];
@@ -25,40 +86,51 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  const helpList = helpPanel?.querySelector('.help-list');
-  if (helpList) {
-    Object.keys(PRODUCT_MAP).sort((a, b) => a.localeCompare(b)).forEach((code) => {
-      const li = document.createElement('li');
-      const codeEl = document.createElement('code');
-      codeEl.textContent = code;
-      li.append(codeEl, document.createTextNode(` — ${PRODUCT_MAP[code]}`));
-      helpList.appendChild(li);
-    });
-  }
-
   helpBtn?.addEventListener('click', () => { helpPanel.hidden = !helpPanel.hidden; });
   helpClose?.addEventListener('click', () => { helpPanel.hidden = true; });
 
-  function setStatus(message, color) {
-    statusDiv.textContent = message;
-    statusDiv.style.color = color || '#059669';
-  }
+  syncCatalogBtn?.addEventListener('click', () => {
+    syncCatalogBtn.disabled = true;
+    syncCatalogBtn.classList.add('syncing');
+    setStatus('Sincronizando catálogo con Dynamics CRM…', '#6b7280');
 
-  function updateDescriptions(code) {
-    descriptionSelect.innerHTML = '';
-    sortedDescriptions(code, currentStats).forEach((desc) => {
-      const opt = document.createElement('option');
-      opt.value = desc;
-      opt.textContent = desc;
-      descriptionSelect.appendChild(opt);
+    syncCatalogWithCRM((res) => {
+      syncCatalogBtn.disabled = false;
+      syncCatalogBtn.classList.remove('syncing');
+
+      if (!res.ok) {
+        setStatus(res.message || 'No se pudo sincronizar el catálogo.', '#e11d48');
+        return;
+      }
+
+      currentCatalog = res.catalog;
+      renderHelpList();
+      setStatus(`¡Catálogo actualizado! ${res.productsCount} productos sincronizados.`, '#059669');
+
+      const code = productCodeInput.value.toLowerCase().trim();
+      if (code && currentCatalog.productMap[code]) {
+        updateDescriptions(code);
+      }
     });
-    descriptionSelect.disabled = false;
-  }
+  });
+
+  exportDataJsBtn?.addEventListener('click', () => {
+    const text = exportCatalogAsDataJs(currentCatalog);
+    const blob = new Blob([text], { type: 'text/javascript;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'data.js';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2500);
+    setStatus('Descargando data.js actualizado…', '#059669');
+  });
 
   productCodeInput.addEventListener('input', (event) => {
     const code = event.target.value.toLowerCase().trim();
-    if (PRODUCT_MAP[code]) {
-      productNameLabel.textContent = `→ ${PRODUCT_MAP[code]}`;
+    const map = currentCatalog.productMap || {};
+    if (map[code]) {
+      productNameLabel.textContent = `→ ${map[code]}`;
       productNameLabel.style.color = '#059669';
       updateDescriptions(code);
     } else {
@@ -94,7 +166,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   submitBtn.addEventListener('click', async () => {
     const code = productCodeInput.value.toLowerCase().trim();
-    const producto = PRODUCT_MAP[code];
+    const map = currentCatalog.productMap || {};
+    const producto = map[code];
     const descripcion = descriptionSelect.value;
     const exposicion = expositionInput.value.trim();
 

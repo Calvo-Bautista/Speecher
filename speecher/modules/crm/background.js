@@ -1,3 +1,4 @@
+import { mergeCatalogData, CATALOG_KEY } from './popup/store.js';
 import {
   PRODUCT_KEYWORDS,
   MOTIVO_KEYWORDS,
@@ -133,6 +134,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       bap_latestInteraction: payload,
       bap_latestUpdatedAt: new Date().toISOString()
     }, () => sendResponse({ ok: true, interaction: payload }));
+    return true;
+  }
+
+  if (message?.type === 'BAP_CATALOG_SYNC_RESULT') {
+    if (!senderIsTrusted(sender, 'crm')) {
+      sendResponse({ ok: false, error: 'UNTRUSTED_SENDER' });
+      return true;
+    }
+    const payload = message.payload;
+    if (payload?.products && payload?.descriptionsByProductId) {
+      chrome.storage.local.get([CATALOG_KEY], (data) => {
+        const current = data[CATALOG_KEY] || {};
+        const merged = mergeCatalogData(current, payload.products, payload.descriptionsByProductId);
+        chrome.storage.local.set({ [CATALOG_KEY]: merged }, () => {
+          sendResponse({ ok: true, productsCount: Object.keys(merged.productMap).length });
+        });
+      });
+      return true;
+    }
+    sendResponse({ ok: false, error: 'NO_PAYLOAD' });
     return true;
   }
 

@@ -16,7 +16,10 @@
           <span>Carga de interacción CRM</span>
         </div>
       </div>
-      <button id="helpBtn" class="help-btn" title="Ver códigos de producto" aria-label="Ver códigos de producto">?</button>
+      <div class="header-actions">
+        <button id="syncCatalogBtn" class="sync-catalog-btn" title="Sincronizar catálogo con CRM" aria-label="Sincronizar catálogo con CRM">↻</button>
+        <button id="helpBtn" class="help-btn" title="Ver códigos de producto" aria-label="Ver códigos de producto">?</button>
+      </div>
     </header>
 
     <div id="helpPanel" class="help-panel" hidden>
@@ -24,7 +27,11 @@
         <strong>Códigos de producto</strong>
         <button id="helpClose" class="help-close" aria-label="Cerrar">✕</button>
       </div>
+      <div id="catalogMeta" class="catalog-meta"></div>
       <ul class="help-list"></ul>
+      <div class="help-panel-footer">
+        <button id="exportDataJsBtn" class="export-btn" title="Exportar catálogo actualizado para data.js">Exportar a data.js</button>
+      </div>
     </div>
 
     <div class="container">

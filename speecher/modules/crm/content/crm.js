@@ -718,18 +718,81 @@ function getCurrentCRMUser() {
 	return { nombre: '', email: '' };
 }
 
-// -- Client name reader (called from popup) ------------------------
+// -- Segment and Client name reader (called from popup) -----------
+
+function findInAllRoots(matcher, rootNode = document, visited = new Set()) {
+	if (!rootNode || visited.has(rootNode)) return null;
+	visited.add(rootNode);
+
+	try {
+		const found = matcher(rootNode);
+		if (found) return found;
+	} catch (_err) {}
+
+	try {
+		const elements = rootNode.querySelectorAll ? rootNode.querySelectorAll('*') : [];
+		for (const el of elements) {
+			if (el.shadowRoot && !visited.has(el.shadowRoot)) {
+				const found = findInAllRoots(matcher, el.shadowRoot, visited);
+				if (found) return found;
+			}
+			if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
+				try {
+					const doc = el.contentDocument || el.contentWindow?.document;
+					if (doc && !visited.has(doc)) {
+						const found = findInAllRoots(matcher, doc, visited);
+						if (found) return found;
+					}
+				} catch (_frameErr) {
+					// frame de distinto origen o inaccesible
+				}
+			}
+		}
+	} catch (_domErr) {}
+
+	return null;
+}
+
+function extractClientSegment() {
+	const segmentNode = findInAllRoots((root) => {
+		return (
+			root.querySelector('a.value-link[href*="etn=spv_segment"]') ||
+			root.querySelector('a[href*="etn=spv_segment"]') ||
+			root.querySelector('a[href*="spv_segment"]') ||
+			root.querySelector('a.value-link[slot="value"]') ||
+			root.querySelector('[slot="value"] a[href*="spv_segment"]') ||
+			root.querySelector('[slot="value"] a') ||
+			root.querySelector('.control-container [slot="value"]')
+		);
+	});
+
+	if (!segmentNode) return '';
+
+	const anchor = segmentNode.tagName === 'A' ? segmentNode : (segmentNode.querySelector?.('a') || segmentNode);
+	const rawText = (
+		anchor.getAttribute('aria-label') ||
+		anchor.textContent ||
+		anchor.getAttribute('title') ||
+		''
+	).trim();
+
+	return rawText.replace(/\s+/g, ' ').trim();
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 	if (message?.type === 'BAP_GET_CLIENT_NAME') {
 		try {
-			const node = document.querySelector(
+			let node = document.querySelector(
 				'[data-id="spv_customerid.fieldControl-LookupResultsDropdown_spv_customerid_selected_tag_text"]'
 			);
+			if (!node) {
+				node = findInAllRoots((root) =>
+					root.querySelector('[data-id="spv_customerid.fieldControl-LookupResultsDropdown_spv_customerid_selected_tag_text"]') ||
+					root.querySelector('[data-id*="spv_customerid"][data-id*="selected_tag_text"]')
+				);
+			}
 			const name = (node?.textContent || node?.getAttribute('title') || '').trim();
-
-			const segmentNode = document.querySelector('a[href*="etn=spv_segment"]');
-			// Toma el texto del nodo de segmento
-			const segment = (segmentNode?.textContent || segmentNode?.getAttribute('aria-label') || '').trim();
+			const segment = extractClientSegment();
 
 			sendResponse({ ok: true, name, segment });
 		} catch (_err) {
@@ -738,6 +801,149 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 		return true;
 	}
 
+
+// ── Sincronizador de Catálogo CRM vía FetchXML ───────────────────────
+
+const PRODUCTS_FETCH_XML = `<fetch returntotalrecordcount="true" page="1" count="500" no-lock="false">
+	<entity name="spv_product">
+		<attribute name="statecode"/>
+		<attribute name="spv_productid"/>
+		<attribute name="spv_name"/>
+		<filter type="and">
+			<condition attribute="spv_interaction" operator="eq" value="1"/>
+			<filter type="or">
+				<condition attribute="spv_productbankingtype" operator="eq" value="923290002"/>
+				<condition attribute="spv_productbankingtype" operator="eq" value="923290000"/>
+			</filter>
+		</filter>
+		<order attribute="spv_name" descending="false"/>
+	</entity>
+</fetch>`;
+
+function getDescriptionFetchXml(productId) {
+	return `<fetch version="1.0" mapping="logical" savedqueryid="08900f68-820f-4326-822a-f991dc63844c" returntotalrecordcount="true" page="1" count="500" no-lock="false">
+	<entity name="spv_descriptionbyproduct">
+		<attribute name="statecode"/>
+		<attribute name="spv_descriptionbyproductid"/>
+		<attribute name="spv_name"/>
+		<filter type="and">
+			<condition attribute="statecode" operator="eq" value="0"/>
+		</filter>
+		<order attribute="spv_name" descending="false"/>
+		<link-entity name="spv_product" from="spv_productid" to="spv_product" alias="bb">
+			<filter type="and">
+				<condition attribute="spv_productid" operator="eq" uitype="spv_product" value="${productId}"/>
+			</filter>
+		</link-entity>
+	</entity>
+</fetch>`;
+}
+
+async function fetchPagedCrmData(url) {
+	const results = [];
+	let nextUrl = url;
+
+	while (nextUrl) {
+		const res = await fetch(nextUrl, {
+			headers: {
+				'Accept': 'application/json',
+				'OData-MaxVersion': '4.0',
+				'OData-Version': '4.0',
+				'Content-Type': 'application/json; charset=utf-8',
+				'Prefer': 'odata.include-annotations="*"',
+			},
+			credentials: 'same-origin',
+		});
+
+		if (!res.ok) {
+			throw new Error(`CRM API HTTP ${res.status}: ${res.statusText}`);
+		}
+
+		const data = await res.json();
+		if (Array.isArray(data.value)) {
+			results.push(...data.value);
+		}
+		nextUrl = data['@odata.nextLink'] || null;
+	}
+
+	return results;
+}
+
+async function fetchCrmProducts() {
+	const encodedXml = encodeURIComponent(PRODUCTS_FETCH_XML);
+	const url = `/api/data/v9.0/spv_products?fetchXml=${encodedXml}`;
+	const records = await fetchPagedCrmData(url);
+	return records
+		.map((r) => ({
+			id: r.spv_productid,
+			name: (r.spv_name || '').trim(),
+			statecode: r.statecode,
+		}))
+		.filter((p) => p.name && (p.statecode === 0 || p.statecode == null));
+}
+
+async function fetchCrmDescriptions(productId) {
+	const xml = getDescriptionFetchXml(productId);
+	const encodedXml = encodeURIComponent(xml);
+	const url = `/api/data/v9.0/spv_descriptionbyproducts?fetchXml=${encodedXml}`;
+	const records = await fetchPagedCrmData(url);
+	return records.map((r) => (r.spv_name || '').trim()).filter(Boolean);
+}
+
+async function fetchFullCatalog() {
+	const products = await fetchCrmProducts();
+	const descriptionsByProductId = {};
+
+	const BATCH_SIZE = 5;
+	for (let i = 0; i < products.length; i += BATCH_SIZE) {
+		const batch = products.slice(i, i + BATCH_SIZE);
+		await Promise.all(
+			batch.map(async (prod) => {
+				try {
+					descriptionsByProductId[prod.id] = await fetchCrmDescriptions(prod.id);
+				} catch (err) {
+					console.warn(`Speecher: error al traer descripciones para producto ${prod.name}`, err);
+					descriptionsByProductId[prod.id] = [];
+				}
+			})
+		);
+	}
+
+	return {
+		ok: true,
+		products,
+		descriptionsByProductId,
+		timestamp: new Date().toISOString(),
+	};
+}
+
+const CATALOG_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+async function checkBackgroundCatalogSync() {
+	if (!runtimeReady()) return;
+	try {
+		chrome.storage.local.get(['bap_catalog'], async (data) => {
+			const catalog = data?.bap_catalog;
+			const lastSync = catalog?.lastSyncedAt ? Date.parse(catalog.lastSyncedAt) : 0;
+			if (!lastSync || (Date.now() - lastSync > CATALOG_SYNC_INTERVAL_MS)) {
+				const full = await fetchFullCatalog();
+				if (full?.ok) {
+					safeSendMessage({
+						type: 'BAP_CATALOG_SYNC_RESULT',
+						payload: full,
+					});
+				}
+			}
+		});
+	} catch (e) {
+		console.debug('Speecher: background catalog sync error', e);
+	}
+}
+
+setTimeout(() => {
+	safeRun(checkBackgroundCatalogSync);
+}, 6000);
+
 	// Devuelve los datos del agente logueado en el CRM (para uso futuro)
 	if (message?.type === 'BAP_GET_USER_INFO') {
 		try {
@@ -745,6 +951,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 		} catch (_err) {
 			sendResponse({ ok: false, nombre: '', email: '' });
 		}
+		return true;
+	}
+
+	// Sincronización del catálogo (Productos y Descripciones) vía FetchXML
+	if (message?.type === 'BAP_SYNC_CATALOG') {
+		fetchFullCatalog()
+			.then((data) => sendResponse(data))
+			.catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
 		return true;
 	}
 });
