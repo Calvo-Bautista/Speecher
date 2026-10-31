@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Speecher",
-  "version": "6.5.2",
-  "description": "Speecher integra carga de interacciones CRM, Refinanciación, Reestructuración, Préstamos, historiales y un módulo de actualizaciones en una única extensión.",
+  "version": "6.5.3",
+  "description": "Speecher integra carga de interacciones CRM, Refinanciación, Reestructuración, Préstamos, métricas en vivo de Amazon Connect, historiales y módulo de actualizaciones en una única extensión.",
   "permissions": [
     "activeTab",
     "scripting",
@@ -55,6 +55,30 @@
       ],
       "js": [
         "modules/crm/content/crm.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.my.connect.aws/analytics-dashboards*",
+        "https://*.amazonaws.com/connect/analytics-dashboards*"
+      ],
+      "js": [
+        "modules/metrics/content/dashboard.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.my.connect.aws/agent*",
+        "https://*.amazonaws.com/connect/agent*"
+      ],
+      "js": [
+        "modules/metrics/content/agent.js"
+      ],
+      "css": [
+        "modules/metrics/metrics.css"
       ],
       "run_at": "document_idle"
     }

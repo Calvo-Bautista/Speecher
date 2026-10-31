@@ -1,0 +1,263 @@
+/* Estilos del widget flotante de Métricas en Vivo de Amazon Connect */
+
+#spv-metrics-widget {
+  position: fixed;
+  z-index: 2147483640;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  color: #f3f4f6;
+  user-select: none;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  pointer-events: none;
+}
+
+#spv-metrics-widget * {
+  box-sizing: border-box;
+}
+
+/* Modo Completo (Tema Oscuro por defecto) */
+.spv-metrics-card {
+  width: 254px;
+  padding: 11px 13px;
+  background: #17191d;
+  border: 1px solid #2e3440;
+  border-radius: 11px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25);
+  pointer-events: auto;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.spv-metrics-card.is-dragging {
+  cursor: grabbing !important;
+  opacity: 0.95;
+  transform: scale(1.01);
+}
+
+.spv-metrics-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 9px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid #262c36;
+  cursor: grab;
+}
+
+.spv-metrics-header:active {
+  cursor: grabbing;
+}
+
+.spv-metrics-title-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.spv-metrics-drag-icon {
+  color: #4b5563;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.spv-metrics-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);
+}
+
+.spv-metrics-dot.stale {
+  background: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
+}
+
+.spv-metrics-dot.offline {
+  background: #ef4444;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.25);
+}
+
+.spv-metrics-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #9ca3af;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.spv-metrics-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.spv-metrics-btn {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  color: #9ca3af;
+  font-size: 12px;
+  padding: 3px 5px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  transition: color 0.15s, background 0.15s;
+}
+
+.spv-metrics-btn:hover {
+  color: #ffffff;
+  background: #2e3440;
+}
+
+.spv-metrics-btn-sync.spinning {
+  animation: spv-spin 0.9s linear infinite;
+  color: #a9152a;
+}
+
+@keyframes spv-spin {
+  100% { transform: rotate(360deg); }
+}
+
+/* Grilla de Métricas */
+.spv-metrics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 9px;
+}
+
+.spv-metric-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 7px 4px;
+  background: #1f242d;
+  border-radius: 7px;
+  border: 1px solid #2d3441;
+}
+
+.spv-metric-label {
+  font-size: 9px;
+  color: #9ca3af;
+  font-weight: 600;
+  margin-bottom: 3px;
+  white-space: nowrap;
+}
+
+.spv-metric-val {
+  font-size: 14px;
+  font-weight: 800;
+  color: #f3f4f6;
+  line-height: 1.2;
+}
+
+/* En Fila */
+.spv-metric-item.metric-fila {
+  background: #0f2b20;
+  border-color: #14532d;
+}
+
+.spv-metric-item.metric-fila .spv-metric-val {
+  color: #34d399;
+}
+
+/* Alerta cuando hay contactos en la cola */
+.spv-metric-item.metric-fila.has-waiting {
+  background: #450a0a;
+  border-color: #991b1b;
+  animation: spv-pulse 1.8s infinite;
+}
+
+.spv-metric-item.metric-fila.has-waiting .spv-metric-label {
+  color: #fca5a5;
+}
+
+.spv-metric-item.metric-fila.has-waiting .spv-metric-val {
+  color: #f87171;
+  font-weight: 900;
+}
+
+@keyframes spv-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.02); }
+}
+
+.spv-metric-item.metric-atendidos .spv-metric-val {
+  color: #10b981;
+}
+
+.spv-metric-item.metric-tiempo .spv-metric-val {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+  color: #e2e8f0;
+}
+
+/* Pie con fecha de actualización */
+.spv-metrics-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9px;
+  color: #6b7280;
+  line-height: 1.2;
+}
+
+.spv-metrics-time {
+  display: inline-block;
+}
+
+/* Modo Minimizado / Pill (Sin bordes blancos) */
+.spv-metrics-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: #17191d;
+  color: #ffffff;
+  border-radius: 999px;
+  cursor: grab;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  border: 1px solid #2e3440;
+  pointer-events: auto;
+  transition: transform 0.12s ease, background 0.15s;
+}
+
+.spv-metrics-pill.is-dragging {
+  cursor: grabbing !important;
+  transform: scale(1.03);
+}
+
+.spv-metrics-pill:hover {
+  background: #20242c;
+  border-color: #3b4252;
+}
+
+.spv-pill-badge {
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.spv-pill-badge.alert {
+  color: #f87171;
+  font-weight: 800;
+}
+
+.spv-pill-divider {
+  width: 1px;
+  height: 12px;
+  background: #374151;
+}
+
+.spv-pill-expand {
+  font-size: 11px;
+  color: #9ca3af;
+  margin-left: 2px;
+}
