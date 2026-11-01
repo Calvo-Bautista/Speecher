@@ -18,7 +18,7 @@
 
 /* Modo Completo (Tema Oscuro por defecto) */
 .spv-metrics-card {
-  width: 254px;
+  width: 256px;
   padding: 11px 13px;
   background: #17191d;
   border: 1px solid #2e3440;
@@ -165,7 +165,6 @@
   color: #34d399;
 }
 
-/* Alerta cuando hay contactos en la cola */
 .spv-metric-item.metric-fila.has-waiting {
   background: #450a0a;
   border-color: #991b1b;
@@ -195,6 +194,182 @@
   font-variant-numeric: tabular-nums;
   margin-top: 2px;
   color: #e2e8f0;
+}
+
+/* ── Sección de Estados Rápidos del Agente ────────────────────────── */
+.spv-status-section {
+  margin-bottom: 9px;
+  padding-top: 8px;
+  border-top: 1px solid #262c36;
+}
+
+.spv-status-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.spv-status-title {
+  font-size: 9px;
+  font-weight: 700;
+  color: #9ca3af;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.spv-status-current-badge {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #242933;
+  color: #e5e7eb;
+  border: 1px solid #333a48;
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spv-status-current-badge.state-preparado {
+  background: #064e3b;
+  color: #34d399;
+  border-color: #059669;
+}
+
+.spv-status-current-badge.state-backoffice {
+  background: #1e3a8a;
+  color: #60a5fa;
+  border-color: #2563eb;
+}
+
+.spv-status-current-badge.state-personal {
+  background: #78350f;
+  color: #fbbf24;
+  border-color: #d97706;
+}
+
+.spv-status-current-badge.state-cerrarsesion {
+  background: #7f1d1d;
+  color: #f87171;
+  border-color: #dc2626;
+}
+
+.spv-status-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.spv-status-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: #1f242d;
+  border: 1px solid #2d3441;
+  border-radius: 7px;
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.spv-status-btn:hover {
+  background: #262c38;
+  border-color: #475569;
+  color: #ffffff;
+}
+
+.spv-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #64748b;
+  flex: 0 0 6px;
+  transition: all 0.15s ease;
+}
+
+/* Estado: Preparado */
+.spv-status-btn.status-preparado:hover {
+  border-color: #10b981;
+}
+
+.spv-status-btn.status-preparado.active {
+  background: #064e3b;
+  border-color: #10b981;
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.28);
+}
+
+.spv-status-btn.status-preparado.active .spv-status-dot {
+  background: #34d399;
+  box-shadow: 0 0 6px #34d399;
+}
+
+/* Estado: Back Office */
+.spv-status-btn.status-backoffice:hover {
+  border-color: #3b82f6;
+}
+
+.spv-status-btn.status-backoffice.active {
+  background: #1e3a8a;
+  border-color: #3b82f6;
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.28);
+}
+
+.spv-status-btn.status-backoffice.active .spv-status-dot {
+  background: #60a5fa;
+  box-shadow: 0 0 6px #60a5fa;
+}
+
+/* Estado: Personal */
+.spv-status-btn.status-personal:hover {
+  border-color: #f59e0b;
+}
+
+.spv-status-btn.status-personal.active {
+  background: #78350f;
+  border-color: #f59e0b;
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.28);
+}
+
+.spv-status-btn.status-personal.active .spv-status-dot {
+  background: #fbbf24;
+  box-shadow: 0 0 6px #fbbf24;
+}
+
+/* Estado: Cerrar Sesión */
+.spv-status-btn.status-cerrarsesion:hover {
+  border-color: #ef4444;
+}
+
+.spv-status-btn.status-cerrarsesion.active {
+  background: #7f1d1d;
+  border-color: #ef4444;
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.28);
+}
+
+.spv-status-btn.status-cerrarsesion.active .spv-status-dot {
+  background: #f87171;
+  box-shadow: 0 0 6px #f87171;
+}
+
+.spv-status-btn.loading {
+  opacity: 0.6;
+  cursor: wait;
+  pointer-events: none;
 }
 
 /* Pie con fecha de actualización */
@@ -248,6 +423,34 @@
 .spv-pill-badge.alert {
   color: #f87171;
   font-weight: 800;
+}
+
+.spv-pill-badge.state-badge {
+  font-size: 10px;
+  color: #cbd5e1;
+}
+
+.spv-pill-state-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #64748b;
+}
+
+.spv-pill-state-dot.state-preparado {
+  background: #10b981;
+}
+
+.spv-pill-state-dot.state-backoffice {
+  background: #3b82f6;
+}
+
+.spv-pill-state-dot.state-personal {
+  background: #f59e0b;
+}
+
+.spv-pill-state-dot.state-cerrarsesion {
+  background: #ef4444;
 }
 
 .spv-pill-divider {

@@ -1,5 +1,6 @@
 // Content script para la pantalla de atención de chats (/agent)
-// Proyecta el widget flotante con métricas en vivo, tema oscuro por defecto, Drag & Drop y actualización en segundo plano.
+// Proyecta el widget flotante con métricas en vivo, selector rápido de estados (Preparado, Back Office, Personal, Cerrar Sesión),
+// tema oscuro por defecto, Drag & Drop y actualización en segundo plano.
 
 (() => {
   const STORAGE_KEY = 'spv_connect_metrics';
@@ -9,11 +10,36 @@
   const REFRESH_INTERVAL_MS = 120000; // 2 minutos
   const STALE_THRESHOLD_MS = 300000;  // 5 minutos
 
+  // Estados principales de Amazon Connect
+  const AGENT_STATES = [
+    { id: 'preparado', label: 'Preparado', testIdSnippet: '7bae11fd', color: '#10b981' },
+    { id: 'backoffice', label: 'Back Office', testIdSnippet: '809b5640', color: '#3b82f6' },
+    { id: 'personal', label: 'Personal', testIdSnippet: 'bf9389d7', color: '#f59e0b' },
+    { id: 'cerrarsesion', label: 'Cerrar Sesión', testIdSnippet: '347f9b23', color: '#ef4444' }
+  ];
+
+  // Palabras clave de estados conocidos de Amazon Connect para identificar el botón correcto
+  const KNOWN_AGENT_STATES = [
+    'preparado', 'cerrar sesion', 'cerrar', 'personal', 'back office', 'backoffice',
+    'break', 'capacitacion', 'cgi', 'reunion equipo', 'reunion', 'llamado saliente', 'llamado',
+    'hibrido', 'offline', 'disponible', 'en llamada'
+  ];
+
+  // Palabras clave para descartar botones que no son de estado (ej: botón del menú de Workspace)
+  const NEGATIVE_TRIGGER_KEYWORDS = [
+    'workspace', 'navegacion', 'menu', 'modulo', 'aplicacion', 'perfil', 'ayuda', 'help', 'search', 'buscar'
+  ];
+
   let widgetEl = null;
   let currentMetrics = null;
   let isMinimized = false;
   let isSyncing = false;
   let syncTimeoutId = null;
+
+  // Estado del agente detectado en Connect
+  let currentAgentStateId = '';
+  let currentAgentStateRaw = '';
+  let isStateSwitching = false;
 
   // Estado del arrastre (Drag & Drop)
   let isDragging = false;
@@ -63,7 +89,239 @@
     }
   }
 
-  // ── Formateo y Estados ─────────────────────────────────────────────
+  function normalizeText(text) {
+    return (text || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+  }
+
+  function waitForElement(getter, timeoutMs = 1500, intervalMs = 60) {
+    return new Promise((resolve) => {
+      const start = Date.now();
+      const check = () => {
+        const el = getter();
+        if (el) return resolve(el);
+        if (Date.now() - start > timeoutMs) return resolve(null);
+        setTimeout(check, intervalMs);
+      };
+      check();
+    });
+  }
+
+  function dispatchMouseEvents(el) {
+    if (!el) return;
+    const events = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'];
+    events.forEach((eventType) => {
+      el.dispatchEvent(
+        new MouseEvent(eventType, {
+          bubbles: true,
+          cancelable: true,
+          view: window,
+          buttons: 1
+        })
+      );
+    });
+  }
+
+  // ── Búsqueda profunda en Documento, Frames y Shadow DOM ────────────
+  function getAllRoots() {
+    const roots = [document];
+    const visited = new Set(roots);
+
+    function scan(node) {
+      if (!node) return;
+      try {
+        const all = node.querySelectorAll ? node.querySelectorAll('*') : [];
+        for (const el of all) {
+          if (el.shadowRoot && !visited.has(el.shadowRoot)) {
+            visited.add(el.shadowRoot);
+            roots.push(el.shadowRoot);
+            scan(el.shadowRoot);
+          }
+          if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
+            try {
+              const doc = el.contentDocument || el.contentWindow?.document;
+              if (doc && !visited.has(doc)) {
+                visited.add(doc);
+                roots.push(doc);
+                scan(doc);
+              }
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    }
+
+    scan(document);
+    return roots;
+  }
+
+  // ── Detección y Cambio de Estado en Amazon Connect ──────────────────
+  function getConnectTriggerButton() {
+    const roots = getAllRoots();
+    const candidates = [];
+
+    for (const root of roots) {
+      try {
+        const btns = Array.from(
+          root.querySelectorAll(
+            'button[id*="awsui-button-dropdown__trigger"], button[class*="awsui_trigger-button"], button[class*="awsui_test-utils-button-trigger"], button[aria-haspopup="true"]'
+          )
+        );
+        candidates.push(...btns);
+      } catch (_) {}
+    }
+
+    if (candidates.length === 0) return null;
+
+    let bestBtn = null;
+    let bestScore = -999;
+
+    for (const btn of candidates) {
+      const contentSpan = btn.querySelector('[class*="awsui_content"]') || btn;
+      const text = (contentSpan.textContent || btn.getAttribute('aria-label') || btn.getAttribute('title') || '').trim();
+      const norm = normalizeText(text);
+
+      let score = 0;
+
+      // Descartar botones de navegación de Workspace
+      if (NEGATIVE_TRIGGER_KEYWORDS.some((neg) => norm.includes(neg))) {
+        score -= 100;
+      }
+
+      // Priorizar botones cuyo texto coincida con un estado de agente conocido
+      if (KNOWN_AGENT_STATES.some((state) => norm.includes(state))) {
+        score += 100;
+      }
+
+      // Atributos de dropdown nativo de AWS Connect
+      if (btn.getAttribute('aria-haspopup') === 'true') {
+        score += 10;
+      }
+      if (btn.id && btn.id.includes('awsui-button-dropdown__trigger')) {
+        score += 5;
+      }
+      if (btn.getAttribute('data-analytics-funnel-value')) {
+        score += 5;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestBtn = btn;
+      }
+    }
+
+    if (bestScore > 0) return bestBtn;
+
+    // Fallback: primer botón candidato que no sea Workspace
+    return (
+      candidates.find((b) => {
+        const t = normalizeText(b.textContent || b.getAttribute('aria-label') || '');
+        return !t.includes('workspace');
+      }) || null
+    );
+  }
+
+  function detectCurrentAgentState() {
+    const trigger = getConnectTriggerButton();
+    if (!trigger) return;
+
+    const contentSpan = trigger.querySelector('[class*="awsui_content"]') || trigger;
+    const rawText = (contentSpan.textContent || trigger.getAttribute('aria-label') || trigger.getAttribute('title') || '').trim();
+    if (!rawText) return;
+
+    const norm = normalizeText(rawText);
+    // Si por alguna razón leyó un botón de navegación, no asignarlo
+    if (norm.includes('workspace')) return;
+
+    currentAgentStateRaw = rawText;
+
+    if (norm.includes('preparado')) {
+      currentAgentStateId = 'preparado';
+    } else if (norm.includes('back office') || norm.includes('backoffice')) {
+      currentAgentStateId = 'backoffice';
+    } else if (norm.includes('personal')) {
+      currentAgentStateId = 'personal';
+    } else if (norm.includes('cerrar sesion') || norm.includes('cerrar')) {
+      currentAgentStateId = 'cerrarsesion';
+    } else {
+      currentAgentStateId = '';
+    }
+  }
+
+  function findDropdownStateOption(target) {
+    const roots = getAllRoots();
+    for (const root of roots) {
+      try {
+        const items = Array.from(
+          root.querySelectorAll(
+            'ul[role="menu"] li, [class*="awsui_options-list"] li, li[data-testid*="agent-state"]'
+          )
+        );
+        const match = items.find((li) => {
+          const testId = (li.getAttribute('data-testid') || '').toLowerCase();
+          const text = normalizeText(li.textContent || '');
+          if (target.testIdSnippet && testId.includes(target.testIdSnippet.toLowerCase())) return true;
+          return text.includes(normalizeText(target.label));
+        });
+        if (match) return match;
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  async function setConnectAgentState(targetStateId) {
+    const target = AGENT_STATES.find((s) => s.id === targetStateId);
+    if (!target || isStateSwitching) return;
+
+    detectCurrentAgentState();
+    if (currentAgentStateId === targetStateId) {
+      return; // Ya está en este estado
+    }
+
+    isStateSwitching = true;
+    renderWidget();
+
+    try {
+      const trigger = getConnectTriggerButton();
+      if (!trigger) {
+        console.warn('Speecher: No se encontró el botón de estado de Amazon Connect');
+        return;
+      }
+
+      // Si el desplegable no está abierto, hacer clic en el disparador para abrirlo
+      const isExpanded = trigger.getAttribute('aria-expanded') === 'true';
+      if (!isExpanded) {
+        dispatchMouseEvents(trigger);
+      }
+
+      // Esperar a que la lista de opciones aparezca en el DOM (en el documento o en un iframe)
+      const targetOption = await waitForElement(() => findDropdownStateOption(target), 1800, 50);
+
+      if (targetOption) {
+        const clickable = targetOption.querySelector('[role="menuitem"]') || targetOption.querySelector('span') || targetOption;
+        dispatchMouseEvents(clickable);
+
+        // Esperar brevemente a que impacte
+        await new Promise((r) => setTimeout(r, 300));
+      } else {
+        // Si no se encontró la opción y nosotros abrimos el menú, cerrarlo
+        if (!isExpanded && trigger.getAttribute('aria-expanded') === 'true') {
+          dispatchMouseEvents(trigger);
+        }
+      }
+    } catch (err) {
+      console.warn('Speecher: Error cambiando estado de agente en Connect', err);
+    } finally {
+      isStateSwitching = false;
+      detectCurrentAgentState();
+      renderWidget();
+    }
+  }
+
+  // ── Formateo y Estados de Métricas ─────────────────────────────────
   function formatTime(isoString) {
     if (!isoString) return 'Sin datos';
     try {
@@ -99,8 +357,8 @@
   function applyWidgetPosition(top, left) {
     const el = createOrGetWidget();
     const rect = el.getBoundingClientRect();
-    const width = rect.width || (isMinimized ? 180 : 254);
-    const height = rect.height || (isMinimized ? 36 : 130);
+    const width = rect.width || (isMinimized ? 240 : 256);
+    const height = rect.height || (isMinimized ? 36 : 220);
 
     const clamped = clampPosition(top, left, width, height);
     el.style.top = `${clamped.top}px`;
@@ -136,8 +394,7 @@
     if (!dragHandle) return;
 
     dragHandle.addEventListener('pointerdown', (e) => {
-      // Ignorar si el usuario pulsó en un botón de acción
-      if (e.target.closest('.spv-metrics-btn')) return;
+      if (e.target.closest('.spv-metrics-btn') || e.target.closest('.spv-status-btn')) return;
 
       isDragging = true;
       dragMoved = false;
@@ -160,7 +417,6 @@
       const deltaX = e.clientX - startX;
       const deltaY = e.clientY - startY;
 
-      // Umbral de 5px para no confundir un clic con un arrastre
       if (Math.abs(deltaX) > 5 || Math.abs(deltaY) > 5) {
         dragMoved = true;
       }
@@ -187,12 +443,10 @@
       card?.classList.remove('is-dragging');
 
       if (dragMoved) {
-        // Se arrastró el widget: guardar la nueva posición
         const rect = el.getBoundingClientRect();
         savedPosition = { top: rect.top, left: rect.left };
         safeStorageSet({ [POSITION_KEY]: savedPosition });
       } else if (isMinimized) {
-        // Clic simple en la pastilla sin arrastre: maximizar inmediatamente
         isMinimized = false;
         renderWidget();
         safeStorageSet({ [MINIMIZED_KEY]: false });
@@ -206,6 +460,8 @@
   // ── Renderizado del Widget ─────────────────────────────────────────
   function renderWidget() {
     const el = createOrGetWidget();
+    detectCurrentAgentState();
+
     const metrics = currentMetrics || {
       atendidos: '—',
       tiempoPromedio: '—',
@@ -217,6 +473,7 @@
     const hasWaiting = !isNaN(enFilaNum) && enFilaNum > 0;
     const statusClass = getStatusClass(metrics.updatedAt);
     const timeText = formatTime(metrics.updatedAt);
+    const displayState = currentAgentStateRaw || 'Desconocido';
 
     if (isMinimized) {
       el.innerHTML = `
@@ -229,6 +486,13 @@
           <div class="spv-pill-badge">
             <span>${metrics.atendidos} atendidos</span>
           </div>
+          ${currentAgentStateRaw ? `
+            <div class="spv-pill-divider"></div>
+            <div class="spv-pill-badge state-badge">
+              <span class="spv-pill-state-dot state-${currentAgentStateId || 'custom'}"></span>
+              <span>${currentAgentStateRaw}</span>
+            </div>
+          ` : ''}
           <span class="spv-pill-expand" title="Expandir">⤢</span>
         </div>
       `;
@@ -270,6 +534,27 @@
           </div>
         </div>
 
+        <!-- Selector Rápido de Estados de Amazon Connect -->
+        <div class="spv-status-section">
+          <div class="spv-status-header">
+            <span class="spv-status-title">Estado del Agente</span>
+            <span class="spv-status-current-badge state-${currentAgentStateId || 'custom'}">${displayState}</span>
+          </div>
+          <div class="spv-status-grid">
+            ${AGENT_STATES.map((s) => `
+              <button
+                type="button"
+                class="spv-status-btn status-${s.id} ${currentAgentStateId === s.id ? 'active' : ''} ${isStateSwitching ? 'loading' : ''}"
+                data-state="${s.id}"
+                title="Cambiar estado a ${s.label}"
+              >
+                <span class="spv-status-dot"></span>
+                <span>${s.label}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
         <div class="spv-metrics-footer">
           <span class="spv-metrics-time">Act: ${timeText}</span>
           <span style="font-size: 8.5px; opacity: 0.65;">Speecher</span>
@@ -285,7 +570,7 @@
       triggerBackgroundSync(true);
     });
 
-    // Botón de minimizar: cambia estado de inmediato y luego persiste seguro
+    // Botón de minimizar
     const minBtn = el.querySelector('#spv-metrics-min-btn');
     minBtn?.addEventListener('pointerdown', (e) => e.stopPropagation());
     minBtn?.addEventListener('click', (e) => {
@@ -293,6 +578,18 @@
       isMinimized = true;
       renderWidget();
       safeStorageSet({ [MINIMIZED_KEY]: true });
+    });
+
+    // Botones de cambio de estado
+    el.querySelectorAll('.spv-status-btn').forEach((btn) => {
+      btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const stateId = btn.dataset.state;
+        if (stateId) {
+          setConnectAgentState(stateId);
+        }
+      });
     });
 
     initDragHandlers();
@@ -386,8 +683,36 @@
     }
   });
 
+  // ── Observador del Estado del Agente en Connect ─────────────────────
+  // Detecta automáticamente si el agente cambia de estado desde Connect
+  function initAgentStateObserver() {
+    const checkState = () => {
+      const oldState = currentAgentStateId;
+      const oldRaw = currentAgentStateRaw;
+      detectCurrentAgentState();
+      if (oldState !== currentAgentStateId || oldRaw !== currentAgentStateRaw) {
+        renderWidget();
+      }
+    };
+
+    // Revisar periódicamente
+    setInterval(checkState, 2000);
+
+    // Observar mutaciones en el DOM para reacción instantánea
+    try {
+      const observer = new MutationObserver(() => {
+        checkState();
+      });
+      if (document.body) {
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      }
+    } catch (_) {}
+  }
+
   // ── Inicialización ─────────────────────────────────────────────────
   function init() {
+    detectCurrentAgentState();
+
     safeStorageGet([STORAGE_KEY, MINIMIZED_KEY, POSITION_KEY], (data) => {
       isMinimized = Boolean(data[MINIMIZED_KEY]);
       if (data[STORAGE_KEY]) {
@@ -406,6 +731,8 @@
     setInterval(() => {
       triggerBackgroundSync(false);
     }, REFRESH_INTERVAL_MS);
+
+    initAgentStateObserver();
   }
 
   if (document.readyState === 'loading') {
