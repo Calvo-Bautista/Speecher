@@ -133,6 +133,54 @@
     });
   }
 
+  /*
+   * Lee el contexto desde Xrm (mundo MAIN de la página). Funciona también con
+   * la app multisesión, donde la URL no siempre apunta a la ficha del cliente.
+   */
+  async function xrmHints(tabId) {
+    try {
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId },
+        world: "MAIN",
+        func: () => {
+          const out = [];
+          const add = (entity, id) => { if (entity && id) out.push({ entity, id }); };
+          const fromInput = (input) => {
+            if (input && (input.pageType === "entityrecord" || input.entityName)) add(input.entityName, input.entityId);
+          };
+          const X = window.Xrm;
+          try { fromInput(X?.Utility?.getPageContext?.()?.input); } catch (_e) {}
+          try {
+            const ent = X?.Page?.data?.entity;
+            if (ent) add(ent.getEntityName(), ent.getId());
+          } catch (_e) {}
+          // Sesiones (app multisesión): primero la pestaña enfocada, después el resto (incluida la ficha ancla).
+          const sessionApis = [window.Microsoft?.Apm, X?.App?.sessions].filter(Boolean);
+          for (const apiObj of sessionApis) {
+            try {
+              const session = apiObj.getFocusedSession?.();
+              if (!session) continue;
+              try { fromInput(session.getFocusedTab?.()?.pageInput); } catch (_e) {}
+              let tabs = [];
+              try {
+                const coll = session.tabs || session.getAllTabs?.();
+                if (Array.isArray(coll)) tabs = coll;
+                else if (coll?.getAll) { const all = coll.getAll(); tabs = Array.isArray(all) ? all : (all?.get?.() || []); }
+                else if (coll?.forEach) coll.forEach((t) => tabs.push(t));
+                else if (coll) tabs = Object.values(coll);
+              } catch (_e) {}
+              tabs.forEach((t) => { try { fromInput(t?.pageInput || t?.getPageInput?.()); } catch (_e) {} });
+            } catch (_e) {}
+          }
+          return out;
+        }
+      });
+      return Array.isArray(res?.result) ? res.result : [];
+    } catch (_e) {
+      return [];
+    }
+  }
+
   async function findCrmTab() {
     const tabs = await chrome.tabs.query({ url: "https://supervielle.crm.dynamics.com/*" });
     if (!tabs.length) {
@@ -142,7 +190,8 @@
 
     let sawReceiver = false;
     for (const tab of tabs) {
-      const res = await sendToTab(tab.id, { type: "BAP_CRM_GET_CONTEXT" });
+      const hints = await xrmHints(tab.id);
+      const res = await sendToTab(tab.id, { type: "BAP_CRM_GET_CONTEXT", hints });
       if (res?.noReceiver) continue;
       sawReceiver = true;
       if (res?.ok && res.customer) return { tab, customer: res.customer };
@@ -150,7 +199,7 @@
     if (!sawReceiver) {
       throw new Error("Recargá la pestaña de Dynamics (F5) para que Speecher pueda conectarse.");
     }
-    throw new Error("Abrí la ficha del cliente (Contacto) en Dynamics y volvé a intentar.");
+    throw new Error("No se detectó el cliente: dejá enfocada en Dynamics la pestaña del cliente (o de una interacción suya) y volvé a intentar.");
   }
 
   // ── Datos del plan ────────────────────────────────────────────────
@@ -258,6 +307,8 @@
       const { tab, customer } = await findCrmTab();
 
       setStatus(mode, "Validando datos contra el CRM…");
+      // Fijamos el cliente detectado para que validación y carga usen el mismo.
+      plan.customerHints = [{ entity: customer.entity, id: customer.id }];
       const preview = await sendToTab(tab.id, { type: "BAP_CRM_CONFIRM_PLAN", payload: { ...plan, dryRun: true } });
       if (!preview?.ok) throw new Error(preview?.error || "No se pudo validar el plan.");
 
@@ -323,7 +374,7 @@
 
       let res = null;
       for (const tab of tabs) {
-        res = await sendToTab(tab.id, { type: "BAP_CRM_DIAGNOSE" });
+        res = await sendToTab(tab.id, { type: "BAP_CRM_DIAGNOSE", hints: await xrmHints(tab.id) });
         if (!res?.noReceiver) break;
       }
       if (!res?.ok) throw new Error(res?.error || "Recargá la pestaña de Dynamics (F5).");

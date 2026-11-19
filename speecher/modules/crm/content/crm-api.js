@@ -400,27 +400,90 @@
 		return null;
 	}
 
-	async function getCustomerContext() {
-		const record = currentRecordFromUrl();
-		if (!record || !['contact', 'account'].includes(record.entity)) return null;
+	const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+	function cleanRef(ref) {
+		if (!ref?.entity || !ref?.id) return null;
+		const id = String(ref.id).replace(/[{}]/g, '').toLowerCase();
+		return GUID_RE.test(id) ? { entity: String(ref.entity).toLowerCase(), id } : null;
+	}
+
+	// Links visibles a contactos/cuentas en la página (lookups del formulario abierto).
+	function customerRefsFromDom() {
+		const refs = [];
+		for (const a of document.querySelectorAll('a[href*="etn=contact"], a[href*="etn=account"]')) {
+			if (a.offsetParent === null) continue;
+			try {
+				const url = new URL(a.getAttribute('href'), location.href);
+				const ref = cleanRef({ entity: url.searchParams.get('etn'), id: url.searchParams.get('id') });
+				if (ref) refs.push(ref);
+			} catch (_e) { /* href raro */ }
+		}
+		return refs;
+	}
+
+	// Si el registro abierto no es el cliente (p.ej. una interacción u oportunidad), toma su cliente.
+	async function customerFromRecord(ref) {
+		const meta = await entityMeta(ref.entity);
+		const preferred = ['spv_customerid', 'customerid', 'parentcontactid', 'parentaccountid'];
+		const attrs = [...meta.lookups.entries()]
+			.filter(([, targets]) => targets.some((t) => t.entity === 'contact' || t.entity === 'account'))
+			.map(([attr]) => attr)
+			.sort((a, b) => {
+				const ia = preferred.indexOf(a), ib = preferred.indexOf(b);
+				return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+			})
+			.filter((a) => preferred.includes(a));
+		if (!attrs.length) return null;
+		const row = await api(`${meta.entitySetName}(${ref.id})?$select=${attrs.map((a) => `_${a}_value`).join(',')}`);
+		for (const attr of attrs) {
+			const id = row[`_${attr}_value`];
+			const entity = row[`_${attr}_value@Microsoft.Dynamics.CRM.lookuplogicalname`];
+			if (id && (entity === 'contact' || entity === 'account')) return { entity, id };
+		}
+		return null;
+	}
+
+	async function loadCustomer(record) {
 		const meta = await entityMeta(record.entity);
 		const segmentAttr = lookupTo(meta, 'spv_segment');
-		let name = '';
-		let segment = null;
-		try {
-			const select = [meta.primaryName, segmentAttr ? `_${segmentAttr}_value` : ''].filter(Boolean).join(',');
-			const row = await api(`${meta.entitySetName}(${record.id})?$select=${select}`);
-			name = row[meta.primaryName] || '';
-			const segId = segmentAttr ? row[`_${segmentAttr}_value`] : null;
-			if (segId) {
-				segment = {
+		const select = [meta.primaryName, segmentAttr ? `_${segmentAttr}_value` : ''].filter(Boolean).join(',');
+		const row = await api(`${meta.entitySetName}(${record.id})?$select=${select}`);
+		const segId = segmentAttr ? row[`_${segmentAttr}_value`] : null;
+		return {
+			...record,
+			name: row[meta.primaryName] || '',
+			segment: segId
+				? {
 					entity: 'spv_segment',
 					id: segId,
 					name: row[`_${segmentAttr}_value@OData.Community.Display.V1.FormattedValue`] || '',
-				};
-			}
-		} catch (_e) { /* sin permiso de lectura, seguimos sin nombre */ }
-		return { ...record, name, segment };
+				}
+				: null,
+		};
+	}
+
+	/*
+	 * Detecta el cliente probando, en orden:
+	 *  1. pistas del dashboard (Xrm: pestaña enfocada / pestañas de la sesión),
+	 *  2. la URL de la pestaña,
+	 *  3. links visibles a contactos en el formulario.
+	 * Si el registro abierto es una interacción/oportunidad, usa su Cliente.
+	 */
+	async function getCustomerContext(hints = []) {
+		const seen = new Set();
+		const candidates = [...hints, currentRecordFromUrl(), ...customerRefsFromDom()]
+			.map(cleanRef)
+			.filter((r) => r && !seen.has(`${r.entity}:${r.id}`) && seen.add(`${r.entity}:${r.id}`));
+
+		for (const ref of candidates) {
+			try {
+				if (ref.entity === 'contact' || ref.entity === 'account') return await loadCustomer(ref);
+				const customer = await customerFromRecord(ref);
+				if (customer) return await loadCustomer(customer);
+			} catch (_e) { /* probamos el siguiente candidato */ }
+		}
+		return null;
 	}
 
 	// ── Confirmación de plan ──────────────────────────────────────────
@@ -444,7 +507,7 @@
 		const warnings = [];
 		const summary = [];
 
-		const customer = await getCustomerContext();
+		const customer = await getCustomerContext(plan.customerHints || []);
 		if (!customer) {
 			throw new Error('Abrí la ficha del cliente (Contacto/Cuenta) en Dynamics y volvé a intentar.');
 		}
@@ -634,7 +697,7 @@
 
 	// ── Diagnóstico ───────────────────────────────────────────────────
 
-	async function diagnose() {
+	async function diagnose(hints = []) {
 		const mapping = await getMapping();
 		const out = { mapping, url: location.origin, customer: null, interaction: null, opportunity: null, errors: [] };
 
@@ -652,7 +715,7 @@
 		});
 
 		try {
-			out.customer = await getCustomerContext();
+			out.customer = await getCustomerContext(hints);
 		} catch (e) {
 			out.errors.push(`Cliente: ${e.message}`);
 		}
@@ -691,11 +754,11 @@
 
 		switch (message?.type) {
 			case 'BAP_CRM_GET_CONTEXT':
-				return reply(getCustomerContext().then((customer) => ({ ok: true, customer })));
+				return reply(getCustomerContext(message.hints || []).then((customer) => ({ ok: true, customer })));
 			case 'BAP_CRM_CONFIRM_PLAN':
 				return reply(confirmPlan(message.payload || {}));
 			case 'BAP_CRM_DIAGNOSE':
-				return reply(diagnose().then((data) => ({ ok: true, data })));
+				return reply(diagnose(message.hints || []).then((data) => ({ ok: true, data })));
 			default:
 				return false;
 		}
