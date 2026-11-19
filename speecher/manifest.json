@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Speecher",
-  "version": "6.5.2",
+  "version": "6.6.0",
   "description": "Speecher integra carga de interacciones CRM, Refinanciación, Reestructuración, Préstamos, historiales y un módulo de actualizaciones en una única extensión.",
   "permissions": [
     "activeTab",
@@ -54,6 +54,7 @@
         "https://supervielle.crm.dynamics.com/*"
       ],
       "js": [
+        "modules/crm/content/crm-api.js",
         "modules/crm/content/crm.js"
       ],
       "run_at": "document_idle"

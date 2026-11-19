@@ -1,4 +1,4 @@
-# Speecher 6.5.2
+# Speecher 6.6.0
 
 Speecher es una extensión local de Chrome/Edge que unifica en una sola herramienta:
 
@@ -95,6 +95,30 @@ En Reestructuración, el monto total de financiación se importa desde:
 ## Historial operativo sin duplicados
 
 Mientras no se pulse **Nueva operación**, volver a generar un plan para la misma operatoria actualiza el registro de la sesión actual en lugar de crear un duplicado. **Nueva operación** rota la sesión y permite generar un nuevo registro futuro.
+
+## Confirmar plan en CRM (6.6.0)
+
+En la fase **Venta** de Refinanciación y Reestructuración hay una tarjeta **Confirmar plan en CRM**. Con la ficha del cliente (Contacto) abierta en Dynamics:
+
+1. Generá el speech de venta (si no está generado, se genera solo).
+2. Elegí la **Descripción** y el **Motivo** de la interacción (la exposición se arma sola, se puede editar).
+3. **Confirmar plan y cargar en CRM** valida todo contra el CRM (dry-run) y muestra un resumen con el cliente de CRM vs. el de Emerix y los avisos.
+4. Al aceptar se crea, vía Web API de Dataverse:
+   - la **oportunidad** de Refinanciación / Reestructuración (cliente, monto total, producto si la entidad lo tiene);
+   - la **interacción** (Origen Chat, Producto, Motivo, Descripción, Plataforma Comercial, Exposición) con el **speech completo en Notas internas**, vinculada a la oportunidad si la entidad tiene ese lookup. Si el speech supera el largo del campo, se adjunta completo como nota.
+
+Las llamadas las hace `modules/crm/content/crm-api.js` dentro de la pestaña de Dynamics, usando la sesión del usuario (sin tokens). Los nombres de entidades y campos se descubren por metadatos. Reintentar la misma operación no duplica la oportunidad; **Nueva operación** habilita una nueva carga.
+
+**Diagnóstico CRM** descarga `speecher-diagnostico-crm.json` (sólo metadatos: entidades, campos, requeridos). Si algo no se detecta bien, se puede forzar en `chrome.storage.local` → `speecherCrmMapping`:
+
+```js
+chrome.storage.local.set({ speecherCrmMapping: {
+  interactionEntity: 'spv_interaction',
+  internalNotesAttribute: 'spv_internalnotes',
+  interactionExtraFields: { /* campo: valor o nombre a buscar */ },
+  opportunityExtraFields: { /* campo: valor o nombre a buscar */ }
+}});
+```
 
 ## Privacidad
 
