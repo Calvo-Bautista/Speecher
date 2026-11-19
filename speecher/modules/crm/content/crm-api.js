@@ -38,8 +38,9 @@
 			descripcion: 'spv_description',
 			exposicion: 'description',
 		},
-		descriptionProductAttribute: 'spv_product',
 		opportunityProductAttributes: ['spv_productid', 'spv_product'],
+		opportunitySegmentAttribute: 'spv_segmentid',
+		opportunityCloseDays: 7,
 		// Campos que el servidor completa solo aunque figuren como requeridos.
 		autoFilledAttributes: new Set([
 			'ownerid', 'owninguser', 'owningteam', 'owningbusinessunit', 'statecode', 'statuscode',
@@ -174,6 +175,17 @@
 		}
 	}
 
+	async function dateBehavior(entity, attribute) {
+		try {
+			const json = await api(
+				`EntityDefinitions(LogicalName='${q(entity)}')/Attributes(LogicalName='${q(attribute)}')/Microsoft.Dynamics.CRM.DateTimeAttributeMetadata?$select=Format,DateTimeBehavior`,
+			);
+			return { dateOnly: json.DateTimeBehavior?.Value === 'DateOnly' || json.Format === 'DateOnly' };
+		} catch (_e) {
+			return { dateOnly: false };
+		}
+	}
+
 	async function getMapping() {
 		try {
 			const data = await chrome.storage.local.get(MAPPING_KEY);
@@ -229,8 +241,31 @@
 
 	// ── Resolución de valores ─────────────────────────────────────────
 
-	async function findRecordByName(entity, name, extraFilter = '') {
+	// Atributo lookup de `meta` que apunta a `targetEntity` (p.ej. el producto de una descripción).
+	function lookupTo(meta, targetEntity) {
+		for (const [attr, targets] of meta.lookups) {
+			if (targets.some((t) => t.entity === targetEntity)) return attr;
+		}
+		return null;
+	}
+
+	/*
+	 * Busca un registro por nombre. Con productId, si la entidad tiene un lookup
+	 * a spv_product (descripción, plataforma por producto, etc.) filtra primero
+	 * por ese producto y, si no hay coincidencia, busca sin filtrar.
+	 */
+	async function findRecordByName(entity, name, { productId = null } = {}) {
 		const meta = await entityMeta(entity);
+		const productAttr = productId ? lookupTo(meta, 'spv_product') : null;
+		if (productAttr) {
+			try {
+				return await queryByName(meta, entity, name, `_${productAttr}_value eq ${productId}`);
+			} catch (_e) { /* reintenta sin filtro de producto */ }
+		}
+		return queryByName(meta, entity, name, '');
+	}
+
+	async function queryByName(meta, entity, name, extraFilter) {
 		const filters = [];
 		if (meta.attributes.has('statecode')) filters.push('statecode eq 0');
 		if (extraFilter) filters.push(extraFilter);
@@ -273,7 +308,7 @@
 				if (targets.length !== 1) {
 					throw new Error(`${attribute} apunta a varias entidades; pasá { entity, id }.`);
 				}
-				ref = await findRecordByName(targets[0].entity, value, options.extraFilter || '');
+				ref = await findRecordByName(targets[0].entity, value, { productId: options.productId || null });
 			}
 			const target = targets.find((t) => t.entity === ref.entity);
 			if (!target) {
@@ -304,6 +339,18 @@
 			if (!Number.isFinite(n)) throw new Error(`Valor numérico inválido para ${attribute}.`);
 			payload[attribute] = attr.type === 'Integer' || attr.type === 'BigInt' ? Math.round(n) : n;
 			return String(payload[attribute]);
+		}
+
+		if (attr.type === 'DateTime') {
+			const date = value instanceof Date ? value : new Date(value);
+			const behavior = await dateBehavior(meta.logicalName, attribute);
+			const pad = (n) => String(n).padStart(2, '0');
+			const ymd = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+			// DateOnly exige "YYYY-MM-DD"; UserLocal se manda al mediodía local para que no cambie de día.
+			payload[attribute] = behavior.dateOnly
+				? ymd
+				: new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12).toISOString();
+			return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
 		}
 
 		if (attr.type === 'Boolean') {
@@ -357,12 +404,23 @@
 		const record = currentRecordFromUrl();
 		if (!record || !['contact', 'account'].includes(record.entity)) return null;
 		const meta = await entityMeta(record.entity);
+		const segmentAttr = lookupTo(meta, 'spv_segment');
 		let name = '';
+		let segment = null;
 		try {
-			const row = await api(`${meta.entitySetName}(${record.id})?$select=${meta.primaryName}`);
+			const select = [meta.primaryName, segmentAttr ? `_${segmentAttr}_value` : ''].filter(Boolean).join(',');
+			const row = await api(`${meta.entitySetName}(${record.id})?$select=${select}`);
 			name = row[meta.primaryName] || '';
+			const segId = segmentAttr ? row[`_${segmentAttr}_value`] : null;
+			if (segId) {
+				segment = {
+					entity: 'spv_segment',
+					id: segId,
+					name: row[`_${segmentAttr}_value@OData.Community.Display.V1.FormattedValue`] || '',
+				};
+			}
 		} catch (_e) { /* sin permiso de lectura, seguimos sin nombre */ }
-		return { ...record, name };
+		return { ...record, name, segment };
 	}
 
 	// ── Confirmación de plan ──────────────────────────────────────────
@@ -400,25 +458,39 @@
 		if (plan.createOpportunity && !plan.existingOpportunityId) {
 			const meta = await entityMeta('opportunity');
 			const payload = {};
-			await setField(payload, meta, meta.primaryName, plan.oportunidad.nombre);
+			// Mismos campos que la creación rápida: Cliente, Segmento, Producto, Monto ofertado y Fecha estimada de cierre.
 			await setField(payload, meta, 'customerid', { entity: customer.entity, id: customer.id, name: customer.name });
-			if (customer.entity === 'contact' && meta.attributes.has('parentcontactid')) {
-				await setField(payload, meta, 'parentcontactid', { entity: 'contact', id: customer.id });
+
+			const segmentAttr = meta.attributes.has(DEFAULTS.opportunitySegmentAttribute)
+				? DEFAULTS.opportunitySegmentAttribute
+				: lookupTo(meta, 'spv_segment');
+			if (segmentAttr) {
+				if (customer.segment) {
+					await setField(payload, meta, segmentAttr, customer.segment);
+				} else {
+					warnings.push('Oportunidad · el cliente no tiene Segmento cargado en CRM.');
+				}
 			}
-			if (customer.entity === 'account' && meta.attributes.has('parentaccountid')) {
-				await setField(payload, meta, 'parentaccountid', { entity: 'account', id: customer.id });
-			}
+
+			const productAttr = DEFAULTS.opportunityProductAttributes.find((a) =>
+				(meta.lookups.get(a) || []).some((t) => t.entity === 'spv_product'),
+			);
+			if (productAttr) await setField(payload, meta, productAttr, product);
+
 			if (Number.isFinite(plan.oportunidad.montoTotal) && meta.attributes.has('estimatedvalue')) {
 				await setField(payload, meta, 'estimatedvalue', plan.oportunidad.montoTotal);
 			}
-			if (plan.oportunidad.detalle && meta.attributes.has('description')) {
-				await setField(payload, meta, 'description', plan.oportunidad.detalle);
+
+			let closeDateText = '';
+			if (meta.attributes.has('estimatedclosedate')) {
+				const close = new Date();
+				close.setDate(close.getDate() + DEFAULTS.opportunityCloseDays);
+				closeDateText = await setField(payload, meta, 'estimatedclosedate', close);
 			}
-			const productAttr = DEFAULTS.opportunityProductAttributes.find((a) => {
-				const targets = meta.lookups.get(a) || [];
-				return targets.some((t) => t.entity === 'spv_product');
-			});
-			if (productAttr) await setField(payload, meta, productAttr, product);
+
+			if (plan.oportunidad.nombre && meta.primaryName) {
+				await setField(payload, meta, meta.primaryName, plan.oportunidad.nombre);
+			}
 
 			for (const [attr, value] of Object.entries(mapping.opportunityExtraFields || {})) {
 				try {
@@ -431,7 +503,11 @@
 			const missing = missingRequired(meta, payload);
 			if (missing.length) warnings.push(`Oportunidad · requeridos sin completar: ${missing.join(', ')}`);
 			opportunity = { meta, payload };
-			summary.push(`Oportunidad: ${plan.oportunidad.nombre}${productAttr ? ` · producto ${product.name}` : ''}`);
+			summary.push(
+				`Oportunidad: ${product.name}` +
+				(customer.segment?.name ? ` · segmento ${customer.segment.name}` : '') +
+				(closeDateText ? ` · cierre estimado ${closeDateText}` : ''),
+			);
 		}
 
 		// ── Interacción
@@ -442,19 +518,22 @@
 
 			await setField(payload, meta, fields.customer, { entity: customer.entity, id: customer.id, name: customer.name });
 			await setField(payload, meta, fields.producto, product);
-			await setField(payload, meta, fields.descripcion, plan.descripcion, {
-				extraFilter: `_${DEFAULTS.descriptionProductAttribute}_value eq ${product.id}`,
-			});
-
-			for (const [key, value] of [['origen', plan.origen], ['motivo', plan.motivo], ['plataforma', plan.plataforma]]) {
+			// Descripción, Plataforma, Motivo y Origen son lookups requeridos; los que
+			// dependen del producto (p.ej. spv_plataformbyproduct) se filtran por él.
+			for (const [key, value] of [
+				['descripcion', plan.descripcion],
+				['plataforma', plan.plataforma],
+				['motivo', plan.motivo],
+				['origen', plan.origen],
+			]) {
 				if (!meta.attributes.has(fields[key])) continue;
-				try {
-					await setField(payload, meta, fields[key], value);
-				} catch (e) {
-					// Motivo es clave: si no se resuelve, frenamos.
-					if (key === 'motivo') throw e;
-					warnings.push(`Interacción · ${e.message}`);
-				}
+				await setField(payload, meta, fields[key], value, { productId: product.id });
+			}
+
+			// Al ser una actividad, la dejamos "Referente a" el cliente para que aparezca en su línea de tiempo.
+			if (meta.attributes.has('regardingobjectid') &&
+				(meta.lookups.get('regardingobjectid') || []).some((t) => t.entity === customer.entity)) {
+				await setField(payload, meta, 'regardingobjectid', { entity: customer.entity, id: customer.id });
 			}
 
 			if (meta.attributes.has(fields.exposicion)) {
@@ -476,14 +555,11 @@
 				}
 				summary.push(`Speech en: ${notesAttr.displayName || notesAttr.logicalName}`);
 			} else {
+				// La interacción no tiene un campo de notas: el speech va como Nota en su línea de tiempo.
 				speechAsAnnotation = true;
-				warnings.push('No se detectó el campo "Notas internas" en la interacción; el speech se adjunta como nota (annotation).');
+				summary.push('Speech completo: como Nota de la interacción');
 			}
 
-			// Vincular a la oportunidad si la interacción tiene un lookup a opportunity
-			const oppLink = [...meta.lookups.entries()].find(([attr, targets]) =>
-				targets.some((t) => t.entity === 'opportunity') && meta.attributes.get(attr)?.validForCreate,
-			)?.[0] || null;
 
 			for (const [attr, value] of Object.entries(mapping.interactionExtraFields || {})) {
 				try {
@@ -493,13 +569,13 @@
 				}
 			}
 
-			const missing = missingRequired(meta, payload).filter((m) => !oppLink || !m.includes(`(${oppLink})`));
+			const missing = missingRequired(meta, payload);
 			if (missing.length) warnings.push(`Interacción · requeridos sin completar: ${missing.join(', ')}`);
 			if (speechAsAnnotation && !meta.hasNotes) {
 				warnings.push(`La entidad ${meta.logicalName} no tiene notas habilitadas: el speech no podrá adjuntarse.`);
 			}
 
-			interaction = { meta, payload, speechAsAnnotation, oppLink };
+			interaction = { meta, payload, speechAsAnnotation };
 			summary.push(`Interacción: ${plan.productoNombre} / ${plan.descripcion} / ${plan.motivo}`);
 		}
 
@@ -528,9 +604,6 @@
 		}
 
 		if (interaction) {
-			if (interaction.oppLink && opportunityId) {
-				await setField(interaction.payload, interaction.meta, interaction.oppLink, { entity: 'opportunity', id: opportunityId });
-			}
 			try {
 				const created = await api(interaction.meta.entitySetName, { method: 'POST', body: interaction.payload });
 				result.interactionId = created.id;

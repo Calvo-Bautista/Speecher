@@ -301,9 +301,12 @@
         res.opportunityId ? "oportunidad" : "",
         res.interactionId ? "interacción" : ""
       ].filter(Boolean).join(" e ");
-      const warn = res.warnings?.length ? ` (${res.warnings.length} aviso/s, ver consola)` : "";
-      if (res.warnings?.length) console.warn("Speecher CRM:", res.warnings);
-      setStatus(mode, `✔ Se cargó ${done} en Dynamics${warn}.`, "#059669");
+      if (res.warnings?.length) {
+        console.warn("Speecher CRM:", res.warnings);
+        setStatus(mode, `✔ Se cargó ${done} en Dynamics. Avisos: ${res.warnings.join(" | ")}`, "#d97706");
+      } else {
+        setStatus(mode, `✔ Se cargó ${done} en Dynamics.`, "#059669");
+      }
     } catch (error) {
       console.error("Speecher CRM:", error);
       setStatus(mode, `Error: ${error.message || error}`, "#e11d48");

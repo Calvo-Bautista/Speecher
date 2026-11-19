@@ -104,8 +104,8 @@ En la fase **Venta** de Refinanciación y Reestructuración hay una tarjeta **Co
 2. Elegí la **Descripción** y el **Motivo** de la interacción (la exposición se arma sola, se puede editar).
 3. **Confirmar plan y cargar en CRM** valida todo contra el CRM (dry-run) y muestra un resumen con el cliente de CRM vs. el de Emerix y los avisos.
 4. Al aceptar se crea, vía Web API de Dataverse:
-   - la **oportunidad** de Refinanciación / Reestructuración (cliente, monto total, producto si la entidad lo tiene);
-   - la **interacción** (Origen Chat, Producto, Motivo, Descripción, Plataforma Comercial, Exposición) con el **speech completo en Notas internas**, vinculada a la oportunidad si la entidad tiene ese lookup. Si el speech supera el largo del campo, se adjunta completo como nota.
+   - la **oportunidad** con los mismos campos que la creación rápida: Cliente, Segmento (el del cliente), Producto (Refinanciación / Reestructuración), Monto ofertado (deuda total) y Fecha estimada de cierre (hoy + 7 días);
+   - la **interacción** (Cliente, Producto, Descripción, Plataforma Comercial, Motivo, Origen Chat, Exposición), referente al cliente, con el **speech completo como Nota** en su línea de tiempo (la entidad `spv_interaction` no tiene un campo de notas propio).
 
 Las llamadas las hace `modules/crm/content/crm-api.js` dentro de la pestaña de Dynamics, usando la sesión del usuario (sin tokens). Los nombres de entidades y campos se descubren por metadatos. Reintentar la misma operación no duplica la oportunidad; **Nueva operación** habilita una nueva carga.
 
