@@ -16,7 +16,6 @@
       prefix: "r",
       panel: "refi-venta",
       producto: "Refinanciación",
-      descripcionDefault: "Gestión deudora",
       totalId: "r_total",
       outId: "r_v_out",
       nombreId: "r_v_nombre",
@@ -28,7 +27,6 @@
       prefix: "s",
       panel: "reestru-venta",
       producto: "Reestructuración",
-      descripcionDefault: "Alta",
       totalId: "s_total",
       outId: "s_v_out",
       nombreId: "s_v_nombre",
@@ -38,7 +36,8 @@
     }
   };
 
-  const MOTIVOS = ["Consulta-Asesoramiento", "Gestión", "Reclamo"];
+  // Valores fijos de la interacción al confirmar un plan.
+  const INTERACCION = { descripcion: "Alta", motivo: "Consulta-Asesoramiento", origen: "Chat", plataforma: "Comercial" };
   const el = (id) => document.getElementById(id);
   const val = (id) => (el(id)?.value || "").trim();
 
@@ -77,8 +76,7 @@
       <div class="section-title"><h2>Confirmar plan en CRM</h2><span class="badge">API</span></div>
       <div class="mini">Con la ficha del cliente abierta en Dynamics, crea la oportunidad de ${cfg.producto} y la interacción (sin exposición) con el speech completo como nota en su escala de tiempo.</div>
       <div class="grid">
-        <div><label>Descripción de la interacción</label><select id="${p}_crm_desc" class="crm-select"></select></div>
-        <div><label>Motivo</label><select id="${p}_crm_motivo" class="crm-select">${MOTIVOS.map((m) => `<option>${m}</option>`).join("")}</select></div>
+        <div class="full mini">Interacción: ${cfg.producto} · Descripción ${INTERACCION.descripcion} · Motivo ${INTERACCION.motivo}</div>
         <div class="full crm-checks">
           <label><input type="checkbox" id="${p}_crm_do_int" checked> Cargar interacción</label>
           <label><input type="checkbox" id="${p}_crm_do_opp" checked> Cargar oportunidad</label>
@@ -93,30 +91,6 @@
 
     el(`${p}_crm_confirm`).addEventListener("click", () => confirmPlan(mode));
     el(`${p}_crm_diag`).addEventListener("click", () => runDiagnostics(mode));
-    fillDescriptions(mode);
-  }
-
-  async function fillDescriptions(mode) {
-    const cfg = MODES[mode];
-    const select = el(`${cfg.prefix}_crm_desc`);
-    let options = [];
-    try {
-      const { bap_catalog: catalog } = await chrome.storage.local.get("bap_catalog");
-      const code = Object.entries(catalog?.productMap || {})
-        .find(([, name]) => normalize(name) === normalize(cfg.producto))?.[0];
-      options = (code && catalog?.descriptions?.[code]) || [];
-    } catch (_e) { /* sin catálogo sincronizado */ }
-    if (!options.length) options = [cfg.descripcionDefault];
-
-    select.innerHTML = "";
-    for (const desc of options) {
-      const opt = document.createElement("option");
-      opt.value = desc;
-      opt.textContent = desc;
-      select.appendChild(opt);
-    }
-    const preferred = options.find((d) => normalize(d) === normalize(cfg.descripcionDefault));
-    if (preferred) select.value = preferred;
   }
 
   // ── Pestaña de Dynamics ───────────────────────────────────────────
@@ -232,10 +206,10 @@
     return {
       tipo: mode,
       productoNombre: cfg.producto,
-      descripcion: val(`${p}_crm_desc`) || cfg.descripcionDefault,
-      motivo: val(`${p}_crm_motivo`) || MOTIVOS[0],
-      origen: "Chat",
-      plataforma: "Comercial",
+      descripcion: INTERACCION.descripcion,
+      motivo: INTERACCION.motivo,
+      origen: INTERACCION.origen,
+      plataforma: INTERACCION.plataforma,
       exposicion,
       speech,
       clienteEmerix: nombre,
