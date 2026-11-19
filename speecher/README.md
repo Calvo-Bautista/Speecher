@@ -105,7 +105,7 @@ En la fase **Venta** de Refinanciación y Reestructuración hay una tarjeta **Co
 3. **Confirmar plan y cargar en CRM** valida todo contra el CRM (dry-run) y muestra un resumen con el cliente de CRM vs. el de Emerix y los avisos.
 4. Al aceptar se crea, vía Web API de Dataverse:
    - la **oportunidad** con los mismos campos que la creación rápida: Cliente, Segmento (el del cliente), Producto (Refinanciación / Reestructuración), Monto ofertado (deuda total) y Fecha estimada de cierre (hoy + 7 días);
-   - la **interacción** (Cliente, Producto, Descripción, Plataforma Comercial, Motivo, Origen Chat, Exposición), referente al cliente, con el **speech completo como Nota** en su línea de tiempo (la entidad `spv_interaction` no tiene un campo de notas propio).
+   - la **interacción** (Cliente, Producto, Descripción, Plataforma Comercial, Motivo, Origen Chat) con la **Exposición vacía**, y el **speech completo como nota "speech"** en su escala de tiempo, igual que la carga manual.
 
 Las llamadas las hace `modules/crm/content/crm-api.js` dentro de la pestaña de Dynamics, usando la sesión del usuario (sin tokens). Los nombres de entidades y campos se descubren por metadatos. Reintentar la misma operación no duplica la oportunidad; **Nueva operación** habilita una nueva carga.
 

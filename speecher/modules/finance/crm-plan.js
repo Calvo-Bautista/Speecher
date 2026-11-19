@@ -75,11 +75,10 @@
     card.id = `${p}_crm_card`;
     card.innerHTML = `
       <div class="section-title"><h2>Confirmar plan en CRM</h2><span class="badge">API</span></div>
-      <div class="mini">Con la ficha del cliente abierta en Dynamics, crea la oportunidad de ${cfg.producto} y la interacción con el speech completo en Notas internas.</div>
+      <div class="mini">Con la ficha del cliente abierta en Dynamics, crea la oportunidad de ${cfg.producto} y la interacción (sin exposición) con el speech completo como nota en su escala de tiempo.</div>
       <div class="grid">
         <div><label>Descripción de la interacción</label><select id="${p}_crm_desc" class="crm-select"></select></div>
         <div><label>Motivo</label><select id="${p}_crm_motivo" class="crm-select">${MOTIVOS.map((m) => `<option>${m}</option>`).join("")}</select></div>
-        <div class="full"><label>Exposición del cliente</label><input id="${p}_crm_expo" placeholder="Se arma sola con los datos del plan"></div>
         <div class="full crm-checks">
           <label><input type="checkbox" id="${p}_crm_do_int" checked> Cargar interacción</label>
           <label><input type="checkbox" id="${p}_crm_do_opp" checked> Cargar oportunidad</label>
@@ -178,8 +177,8 @@
       totalText ? `Monto total: ${money(totalText)}` : ""
     ].filter(Boolean).join(" · ");
 
-    const exposicion = val(`${p}_crm_expo`) ||
-      `Cliente acepta ${cfg.producto.toLowerCase()}${cuotas ? ` en ${cuotas} cuotas` : ""}${cuota ? ` de ${money(cuota)}` : ""}${totalText ? ` por un total de ${money(totalText)}` : ""}.`;
+    // La exposición queda vacía: el speech completo va como nota en la línea de tiempo.
+    const exposicion = "";
 
     return {
       tipo: mode,

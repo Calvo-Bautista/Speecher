@@ -530,13 +530,8 @@
 				await setField(payload, meta, fields[key], value, { productId: product.id });
 			}
 
-			// Al ser una actividad, la dejamos "Referente a" el cliente para que aparezca en su línea de tiempo.
-			if (meta.attributes.has('regardingobjectid') &&
-				(meta.lookups.get('regardingobjectid') || []).some((t) => t.entity === customer.entity)) {
-				await setField(payload, meta, 'regardingobjectid', { entity: customer.entity, id: customer.id });
-			}
-
-			if (meta.attributes.has(fields.exposicion)) {
+			// Exposición sólo si viene con texto (por defecto queda vacía).
+			if (plan.exposicion && meta.attributes.has(fields.exposicion)) {
 				await setField(payload, meta, fields.exposicion, plan.exposicion);
 			}
 
@@ -557,7 +552,7 @@
 			} else {
 				// La interacción no tiene un campo de notas: el speech va como Nota en su línea de tiempo.
 				speechAsAnnotation = true;
-				summary.push('Speech completo: como Nota de la interacción');
+				summary.push('Speech completo: como nota "speech" en la escala de tiempo de la interacción');
 			}
 
 
@@ -623,7 +618,7 @@
 					await api('annotations', {
 						method: 'POST',
 						body: {
-							subject: `Speech ${plan.productoNombre}`,
+							subject: 'speech',
 							notetext: plan.speech,
 							[`${nav}@odata.bind`]: `/${interaction.meta.entitySetName}(${result.interactionId})`,
 						},
