@@ -424,36 +424,10 @@
     setStatus("Archivo Word generado.", "ok");
   }
 
-  async function recordHistory() {
-    if (!apiRef?.addHistory) return;
-
-    let identity = null;
-    try {
-      identity = apiRef.getIdentity ? await apiRef.getIdentity() : null;
-    } catch (_) {}
-
-    await apiRef.addHistory({
-      type: "Préstamo",
-      module: MODULE_ID,
-      phase: "Venta",
-      cuotas: value("p_cuotas"),
-      products: "Préstamo Personal",
-      dni: identity?.documentNumber || "",
-      documentType: identity?.documentType || ""
-    });
-  }
-
   async function generateSpeech({ record = true } = {}) {
     const text = buildSpeech();
     q("#p_out").value = text;
     await saveState();
-    if (record) {
-      try {
-        await recordHistory();
-      } catch (error) {
-        console.error("Speecher Préstamos: no se pudo actualizar historial", error);
-      }
-    }
     setStatus("Speech de préstamo generado y guardado.", "ok");
     return text;
   }

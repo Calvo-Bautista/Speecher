@@ -4,8 +4,7 @@ import {
   exportCatalogAsDataJs,
   loadStats,
   recordUsage,
-  sortedDescriptions,
-  recordLogEntry
+  sortedDescriptions
 } from './store.js';
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -141,29 +140,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  async function getClientDataFromCRM() {
-    try {
-      const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      const crmTabs = await chrome.tabs.query({ url: 'https://supervielle.crm.dynamics.com/*' });
-      const tab = activeTab?.url?.includes('supervielle.crm.dynamics.com')
-        ? activeTab
-        : crmTabs.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0];
-      if (!tab?.id) return { name: '', segment: '' };
-
-      return await new Promise((resolve) => {
-        chrome.tabs.sendMessage(tab.id, { type: 'BAP_GET_CLIENT_NAME' }, (response) => {
-          if (chrome.runtime.lastError) {
-            resolve({ name: '', segment: '' });
-            return;
-          }
-          resolve({ name: response?.name || '', segment: response?.segment || '' });
-        });
-      });
-    } catch {
-      return { name: '', segment: '' };
-    }
-  }
-
   submitBtn.addEventListener('click', async () => {
     const code = productCodeInput.value.toLowerCase().trim();
     const map = currentCatalog.productMap || {};
@@ -191,8 +167,6 @@ document.addEventListener('DOMContentLoaded', () => {
       exposicionCliente: exposicion
     };
 
-    const { name: cliente, segment: segmento } = await getClientDataFromCRM();
-
     chrome.runtime.sendMessage({ type: 'BAP_SEED_MANUAL_INTERACTION', payload }, (response) => {
       submitBtn.disabled = false;
       if (chrome.runtime.lastError || !response?.ok) {
@@ -202,14 +176,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
       recordUsage(code, descripcion, () => {
         loadStats((stats) => { currentStats = stats; });
-        recordLogEntry({ cliente, segmento, producto, descripcion, exposicion }, (result) => {
-          if (result?.saved === false && result.reason === 'duplicate') {
-            setStatus('Cargado. Duplicado omitido del historial.', '#d97706');
-          } else {
-            setStatus('¡Cargado con éxito!', '#059669');
-          }
-          setTimeout(() => window.close(), 1200);
-        });
+        setStatus('¡Cargado con éxito!', '#059669');
+        setTimeout(() => window.close(), 1200);
       });
     });
   });
