@@ -15,6 +15,9 @@
     "p_cuenta_acreditacion",
     "p_out"
   ];
+  // SEC-01: se guarda en chrome.storage.session (memoria), sin el speech y con vencimiento.
+  const NO_PERSIST = new Set(["p_out"]);
+  const STATE_TTL_MS = 8 * 60 * 60 * 1000;
 
   let rootEl = null;
   let apiRef = null;
@@ -55,9 +58,9 @@
     const values = {};
     FIELD_IDS.forEach(id => {
       const el = q(`#${id}`);
-      if (el) values[id] = el.value;
+      if (el && !NO_PERSIST.has(id)) values[id] = el.value;
     });
-    return { values };
+    return { values, savedAt: Date.now() };
   }
 
   async function saveState() {
@@ -73,7 +76,12 @@
   async function restoreState() {
     if (!apiRef?.storage) return;
     const data = await apiRef.storage.get(STORAGE_KEY);
-    const saved = data?.[STORAGE_KEY]?.values || {};
+    const state = data?.[STORAGE_KEY];
+    if (state && !(Date.now() - (state.savedAt || 0) < STATE_TTL_MS)) {
+      await apiRef.storage.remove(STORAGE_KEY);
+      return;
+    }
+    const saved = state?.values || {};
     FIELD_IDS.forEach(id => {
       const el = q(`#${id}`);
       if (el && Object.prototype.hasOwnProperty.call(saved, id)) {

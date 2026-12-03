@@ -249,6 +249,11 @@
     }
   }
 
+  /*
+   * SEC-07: busca el cliente en TODAS las pestañas de Dynamics. Si aparecen
+   * clientes distintos no adivina por "la más reciente": le pide al agente
+   * que elija. Devuelve { tab, customer }.
+   */
   async function findCrmTab() {
     const tabs = await chrome.tabs.query({ url: "https://supervielle.crm.dynamics.com/*" });
     if (!tabs.length) {
@@ -257,17 +262,41 @@
     tabs.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
 
     let sawReceiver = false;
+    const found = [];
     for (const tab of tabs) {
       const hints = await xrmHints(tab.id);
       const res = await sendToTab(tab.id, { type: "BAP_CRM_GET_CONTEXT", hints });
       if (res?.noReceiver) continue;
       sawReceiver = true;
-      if (res?.ok && res.customer) return { tab, customer: res.customer };
+      if (res?.ok && res.customer?.id) found.push({ tab, customer: res.customer });
     }
     if (!sawReceiver) {
       throw new Error("Recargá la pestaña de Dynamics (F5) para que Speecher pueda conectarse.");
     }
-    throw new Error("No se detectó el cliente: dejá enfocada en Dynamics la pestaña del cliente (o de una interacción suya) y volvé a intentar.");
+    if (!found.length) {
+      throw new Error("No se detectó el cliente: dejá enfocada en Dynamics la pestaña del cliente (o de una interacción suya) y volvé a intentar.");
+    }
+
+    const distinct = [];
+    for (const item of found) {
+      if (!distinct.some((d) => d.customer.id === item.customer.id)) distinct.push(item);
+    }
+    if (distinct.length === 1) return distinct[0];
+
+    const options = distinct
+      .map((d, i) => `${i + 1}) ${d.customer.name || d.customer.id}${i === 0 ? "  (pestaña usada más recientemente)" : ""}`)
+      .join("\n");
+    const answer = prompt(
+      `Hay ${distinct.length} clientes distintos abiertos en Dynamics:\n\n${options}\n\n` +
+      "Escribí el número del cliente sobre el que querés cargar:",
+      "1"
+    );
+    if (answer === null) throw new Error("Carga cancelada: no se eligió el cliente.");
+    const index = Number.parseInt(answer, 10) - 1;
+    if (!(index >= 0 && index < distinct.length)) {
+      throw new Error("Número de cliente inválido. Volvé a intentar.");
+    }
+    return distinct[index];
   }
 
   // ── Datos del plan ────────────────────────────────────────────────
@@ -317,32 +346,44 @@
     };
   }
 
-  async function sessionKey(mode) {
+  /*
+   * SEC-08: el control de duplicados se indexa por operación Y por cliente
+   * CRM. Atender a otro cliente sin "Limpiar" no reutiliza la oportunidad del
+   * anterior, y reintentar con el mismo cliente no la duplica. Se guarda en
+   * chrome.storage.session (SEC-01): sólo GUIDs y sólo mientras dure la sesión.
+   */
+  async function sessionKey(mode, customerId) {
     const { speecherOperationSessions } = await chrome.storage.local.get("speecherOperationSessions");
-    return `${mode}:${speecherOperationSessions?.[mode] || "sin-sesion"}`;
+    return `${mode}:${speecherOperationSessions?.[mode] || "sin-sesion"}:${customerId}`;
   }
 
   async function getLoad(key) {
-    const data = await chrome.storage.local.get(LOADS_KEY);
+    const data = await chrome.storage.session.get(LOADS_KEY);
     return data?.[LOADS_KEY]?.[key] || {};
   }
 
   async function saveLoad(key, patch) {
-    const data = await chrome.storage.local.get(LOADS_KEY);
+    const data = await chrome.storage.session.get(LOADS_KEY);
     const all = data?.[LOADS_KEY] || {};
     all[key] = { ...(all[key] || {}), ...patch, updatedAt: new Date().toISOString() };
     // Conservamos sólo las últimas 50 operaciones.
     const trimmed = Object.fromEntries(
       Object.entries(all).sort((a, b) => String(b[1].updatedAt).localeCompare(String(a[1].updatedAt))).slice(0, 50)
     );
-    await chrome.storage.local.set({ [LOADS_KEY]: trimmed });
+    await chrome.storage.session.set({ [LOADS_KEY]: trimmed });
   }
 
+  /*
+   * SEC-07: compara el nombre de Emerix con el del CRM. Exige al menos dos
+   * palabras en común (o todas, si alguno tiene una sola), para que no alcance
+   * con compartir un apellido frecuente. null = no hay con qué comparar.
+   */
   function namesLookAlike(a, b) {
     const tokens = (x) => new Set(normalize(x).split(/[^a-z]+/).filter((t) => t.length > 2));
     const ta = tokens(a), tb = tokens(b);
-    if (!ta.size || !tb.size) return true; // no hay con qué comparar
-    return [...ta].some((t) => tb.has(t));
+    if (!ta.size || !tb.size) return null;
+    const common = [...ta].filter((t) => tb.has(t)).length;
+    return common >= Math.min(2, ta.size, tb.size);
   }
 
   // ── Acciones ──────────────────────────────────────────────────────
@@ -354,7 +395,10 @@
 
     try {
       const plan = buildPlan(mode);
-      const key = await sessionKey(mode);
+
+      setStatus(mode, "Buscando la ficha del cliente en Dynamics…");
+      const { tab, customer } = await findCrmTab();
+      const key = await sessionKey(mode, customer.id);
       const previous = await getLoad(key);
 
       if (previous.interactionId && plan.createInteraction) {
@@ -371,9 +415,6 @@
         return;
       }
 
-      setStatus(mode, "Buscando la ficha del cliente en Dynamics…");
-      const { tab, customer } = await findCrmTab();
-
       let avisoCierre = "";
       if (plan.createOpportunity) {
         setStatus(mode, "Calculando fecha de cierre (días hábiles)…");
@@ -389,6 +430,9 @@
       plan.customerHints = [{ entity: customer.entity, id: customer.id }];
       const preview = await sendToTab(tab.id, { type: "BAP_CRM_CONFIRM_PLAN", payload: { ...plan, dryRun: true } });
       if (!preview?.ok) throw new Error(preview?.error || "No se pudo validar el plan.");
+      if (preview.customer?.id !== customer.id) {
+        throw new Error("El cliente cambió mientras se validaba el plan. Volvé a intentar.");
+      }
 
       const lines = [
         `Cliente CRM: ${customer.name || customer.id}`,
@@ -397,8 +441,11 @@
         ...preview.summary.slice(1),
         plan.existingOpportunityId ? "Oportunidad: ya creada en un intento anterior (se reutiliza)." : ""
       ];
-      if (plan.clienteEmerix && customer.name && !namesLookAlike(plan.clienteEmerix, customer.name)) {
+      const coincide = namesLookAlike(plan.clienteEmerix, customer.name);
+      if (coincide === false) {
         lines.unshift("⚠ EL CLIENTE ABIERTO EN CRM NO COINCIDE CON EL DE EMERIX ⚠", "");
+      } else if (coincide === null && cfg.nombreId) {
+        lines.unshift("⚠ No hay nombre de cliente de Emerix para comparar: verificá que el cliente CRM sea el correcto.", "");
       }
       const avisos = [...(preview.warnings || []), ...(avisoCierre ? [avisoCierre] : [])];
       if (avisos.length) lines.push("", "Avisos:", ...avisos.map((w) => `• ${w}`));
@@ -406,6 +453,12 @@
 
       if (!confirm(lines.filter((l, i, arr) => l || arr[i - 1]).join("\n"))) {
         setStatus(mode, "Carga cancelada.", "#d97706");
+        return;
+      }
+      if (coincide === false && !confirm(
+        `Último control: el cliente de Emerix (${plan.clienteEmerix}) no coincide con el de Dynamics (${customer.name}).\n\n¿Cargar igual sobre ${customer.name}?`
+      )) {
+        setStatus(mode, "Carga cancelada: el cliente no coincide.", "#d97706");
         return;
       }
 
@@ -420,6 +473,13 @@
         throw new Error(res?.error || "Error desconocido al cargar en CRM.");
       }
 
+      const clienteDistinto = Boolean(res.customer?.id && res.customer.id !== customer.id);
+      if (clienteDistinto) {
+        // No debería pasar (la carga usa el cliente fijado en modo estricto), pero si pasa hay que revisarlo a mano.
+        console.error("Speecher CRM: cliente distinto al confirmado", { confirmado: customer, cargado: res.customer });
+        setStatus(mode, `⚠ Revisá en Dynamics: la carga quedó en ${res.customer.name || res.customer.id} y no en ${customer.name || customer.id}.`, "#e11d48");
+      }
+
       await saveLoad(key, {
         ...(res.opportunityId ? { opportunityId: res.opportunityId } : {}),
         ...(res.interactionId ? { interactionId: res.interactionId, interactionEntity: res.interactionEntity } : {})
@@ -429,7 +489,9 @@
         res.opportunityId ? "oportunidad" : "",
         res.interactionId ? "interacción" : ""
       ].filter(Boolean).join(" e ");
-      if (res.warnings?.length) {
+      if (clienteDistinto) {
+        // Se deja el aviso de cliente distinto a la vista.
+      } else if (res.warnings?.length) {
         console.warn("Speecher CRM:", res.warnings);
         setStatus(mode, `✔ Se cargó ${done} en Dynamics. Avisos: ${res.warnings.join(" | ")}`, "#d97706");
       } else {

@@ -466,12 +466,27 @@
 	 * Detecta el cliente probando, en orden:
 	 *  1. pistas del dashboard (Xrm: pestaña enfocada / pestañas de la sesión),
 	 *  2. la URL de la pestaña,
-	 *  3. links visibles a contactos en el formulario.
+	 *  3. links visibles a contactos en el formulario, sólo si apuntan a UN
+	 *     único cliente (si hay varios, no se adivina).
 	 * Si el registro abierto es una interacción/oportunidad, usa su Cliente.
+	 *
+	 * SEC-07 · strict: el dashboard ya fijó el cliente (contact/account) que el
+	 * agente confirmó. Se usa sólo esa pista, sin fallback: si no se puede
+	 * cargar, se aborta en lugar de pasar a otro candidato.
 	 */
-	async function getCustomerContext(hints = []) {
+	async function getCustomerContext(hints = [], { strict = false } = {}) {
+		if (strict) {
+			const pinned = hints.map(cleanRef).filter(Boolean);
+			if (pinned.length !== 1 || !['contact', 'account'].includes(pinned[0].entity)) {
+				throw new Error('Cliente no fijado: volvé a confirmar desde Speecher.');
+			}
+			return loadCustomer(pinned[0]);
+		}
+
+		const domRefs = customerRefsFromDom();
+		const domUnique = new Set(domRefs.map((r) => `${r.entity}:${r.id}`)).size === 1 ? domRefs.slice(0, 1) : [];
 		const seen = new Set();
-		const candidates = [...hints, currentRecordFromUrl(), ...customerRefsFromDom()]
+		const candidates = [...hints, currentRecordFromUrl(), ...domUnique]
 			.map(cleanRef)
 			.filter((r) => r && !seen.has(`${r.entity}:${r.id}`) && seen.add(`${r.entity}:${r.id}`));
 
@@ -506,7 +521,10 @@
 		const warnings = [];
 		const summary = [];
 
-		const customer = await getCustomerContext(plan.customerHints || []);
+		// SEC-07: con el cliente fijado por el dashboard, modo estricto (sin fallback).
+		const customer = await getCustomerContext(plan.customerHints || [], {
+			strict: Array.isArray(plan.customerHints) && plan.customerHints.length > 0,
+		});
 		if (!customer) {
 			throw new Error('Abrí la ficha del cliente (Contacto/Cuenta) en Dynamics y volvé a intentar.');
 		}

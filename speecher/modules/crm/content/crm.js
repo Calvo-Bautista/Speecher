@@ -616,20 +616,102 @@ function showConfirmBar(interaction, report = [], fingerprint = '') {
 	document.body.appendChild(bar);
 }
 
+// SEC-09: sólo el formulario de Interacción (tiene Origen y Motivo propios),
+// no cualquier "creación rápida" (oportunidad, contacto, etc.).
 function modalLooksLikeInteraction() {
+	const hasInteractionFields =
+		Boolean(getFieldRootByDataId(CRM_SELECTORS.fields.origenDataId)) &&
+		Boolean(getFieldRootByDataId(CRM_SELECTORS.fields.motivoDataId));
+	if (!hasInteractionFields) return false;
 	if (queryFirst(CRM_SELECTORS.interactionSection)) return true;
 
 	const headers = Array.from(
 		document.querySelectorAll(CRM_SELECTORS.modalHeader.join(',')),
 	);
-	return headers.some((h) => {
-		const text = normalizeForMatch(h.textContent || '');
-		return (
-			text.includes('interaccion') ||
-			text.includes('interaccion rapida') ||
-			text.includes('creacion rapida')
-		);
+	return headers.some((h) => normalizeForMatch(h.textContent || '').includes('interaccion'));
+}
+
+function secondsAgo(iso) {
+	const ts = Date.parse(iso || '');
+	return Number.isNaN(ts) ? null : Math.max(0, Math.round((Date.now() - ts) / 1000));
+}
+
+/*
+ * SEC-09: lo que viene del chat de Amazon Connect se muestra primero como
+ * sugerencia (clasificación + exposición) y sólo se escribe en el formulario
+ * si el agente toca "Completar formulario".
+ */
+function showSuggestionBar(interaction, fingerprint, updatedAt) {
+	const existing = document.getElementById('copilot-interaccion-sugerencia');
+	if (existing) {
+		if (existing.dataset.fingerprint === fingerprint) return;
+		existing.remove();
+	}
+
+	const bar = document.createElement('div');
+	bar.id = 'copilot-interaccion-sugerencia';
+	bar.dataset.fingerprint = fingerprint;
+	Object.assign(bar.style, {
+		position: 'fixed', bottom: '16px', right: '16px', zIndex: '2147483647', padding: '12px',
+		background: '#1f2937', color: '#fff', borderRadius: '10px', width: '380px',
+		boxShadow: '0 10px 30px rgba(0,0,0,0.25)', fontFamily: 'Segoe UI, sans-serif',
 	});
+
+	const title = document.createElement('div');
+	title.style.fontSize = '12px';
+	title.style.fontWeight = '600';
+	title.style.marginBottom = '6px';
+	const age = secondsAgo(updatedAt);
+	title.textContent = `Sugerencia del chat de Amazon Connect${age !== null ? ` (hace ${age} s)` : ''}`;
+
+	const classification = document.createElement('div');
+	classification.style.fontSize = '11px';
+	classification.style.marginBottom = '6px';
+	classification.textContent = `Producto: ${interaction.producto} | Motivo: ${interaction.motivo} | Descripción: ${interaction.descripcion}`;
+
+	const exposicion = document.createElement('div');
+	exposicion.style.cssText = 'font-size:11px;opacity:.9;max-height:96px;overflow:auto;margin-bottom:6px;padding:6px;background:#111827;border-radius:6px;white-space:pre-wrap';
+	exposicion.textContent = interaction.exposicionCliente || '(sin exposición)';
+
+	const hint = document.createElement('div');
+	hint.style.cssText = 'font-size:10px;opacity:.8;margin-bottom:10px';
+	hint.textContent = 'Verificá que sea el chat del cliente de esta interacción antes de completar.';
+
+	const actions = document.createElement('div');
+	actions.style.display = 'flex';
+	actions.style.gap = '8px';
+	const button = (label, bg) => {
+		const b = document.createElement('button');
+		b.textContent = label;
+		b.style.cssText = `flex:1;border:none;border-radius:8px;padding:8px 10px;cursor:pointer;color:#fff;background:${bg}`;
+		return b;
+	};
+	const apply = button('Completar formulario', '#2563eb');
+	const discard = button('Descartar', '#374151');
+
+	apply.addEventListener('click', async () => {
+		bar.remove();
+		// Marcamos antes de completar: el llenado tarda varios segundos y el
+		// observer no debe volver a ofrecer la misma sugerencia mientras tanto.
+		lastAppliedFingerprint = fingerprint;
+		hydrateInFlight = true;
+		try {
+			const report = await fillInteraction(interaction);
+			showConfirmBar(interaction, report, fingerprint);
+		} catch (_e) {
+			showToast('Error al completar campos en CRM.', 'error');
+		} finally {
+			hydrateInFlight = false;
+		}
+	});
+	discard.addEventListener('click', () => {
+		dismissedFingerprint = fingerprint;
+		bar.remove();
+	});
+
+	actions.append(apply, discard);
+	bar.append(title, classification, exposicion, hint, actions);
+	document.body.appendChild(bar);
 }
 
 function hydrateFromLatestInteraction() {
@@ -642,17 +724,20 @@ function hydrateFromLatestInteraction() {
 		(async () => {
 			if (!response?.ok || !response.latestInteraction) return;
 
-			const fingerprint = JSON.stringify(response.latestInteraction);
+			const interaction = response.latestInteraction;
+			const fingerprint = JSON.stringify(interaction);
 			if (dismissedFingerprint && dismissedFingerprint === fingerprint) return;
+			if (fingerprint === lastAppliedFingerprint) return;
 
-			const confirmVisible = Boolean(
-				document.getElementById('copilot-interaccion-confirm'),
-			);
-			if (confirmVisible && fingerprint === lastAppliedFingerprint) return;
+			// Lo cargado a mano en el popup se completa directo (lo pidió el agente).
+			if (interaction.source !== 'manual') {
+				showSuggestionBar(interaction, fingerprint, response.latestUpdatedAt);
+				return;
+			}
 
-			const report = await fillInteraction(response.latestInteraction);
+			const report = await fillInteraction(interaction);
 			lastAppliedFingerprint = fingerprint;
-			showConfirmBar(response.latestInteraction, report, fingerprint);
+			showConfirmBar(interaction, report, fingerprint);
 		})()
 			.catch(() => {
 				showToast('Error al completar campos en CRM.', 'error');

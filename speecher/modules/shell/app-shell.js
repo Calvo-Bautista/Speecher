@@ -55,7 +55,7 @@
       const mod = window.SpeecherModules?.prestamos;
       if (mod?.mount) {
         mod.mount(q("#prestamos-root"), {
-          storage: chrome.storage.local,
+          storage: chrome.storage.session, // SEC-01: datos del préstamo sólo en memoria
           navigate: setModule,
           getOperationSession,
           rotateOperationSession
@@ -117,12 +117,10 @@
     "Nueva operación" rota la sesión: habilita una nueva carga en CRM
     sin que el control de duplicados la confunda con la anterior.
   */
-  q("#r_clear")?.addEventListener("click", () => {
-    rotateOperationSession("refi");
-  });
-
-  q("#s_clear")?.addEventListener("click", () => {
-    rotateOperationSession("reestru");
+  // SEC-08: sólo rota si el agente confirmó el borrado (finance.js avisa con este evento).
+  document.addEventListener("speecher:operation-cleared", (event) => {
+    const mode = event.detail?.mode;
+    if (mode === "refi" || mode === "reestru") rotateOperationSession(mode);
   });
 
   ensureOperationSessions();

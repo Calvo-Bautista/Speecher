@@ -71,6 +71,9 @@ function compactSummary(transcript) {
 function buildInteractionFromTranscript(transcript) {
   const normalizedText = normalizeText(transcript);
   return {
+    // SEC-09: lo inferido del chat no se escribe solo en el CRM; el agente lo
+    // revisa y lo aplica con "Completar formulario".
+    source: 'connect',
     origen: 'Chat',
     producto: inferByKeywords(normalizedText, PRODUCT_KEYWORDS, 'Tarjeta de Credito'),
     motivo: inferByKeywords(normalizedText, MOTIVO_KEYWORDS, 'Consulta-Asesoramiento'),
@@ -125,8 +128,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === 'BAP_SEED_MANUAL_INTERACTION') {
-    const payload = message.payload;
-    if (!payload) {
+    const raw = message.payload;
+    const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
+    const payload = raw && {
+      source: 'manual', // cargado a mano en el popup: se autocompleta como antes
+      origen: text(raw.origen, 100),
+      producto: text(raw.producto, 200),
+      motivo: text(raw.motivo, 200),
+      descripcion: text(raw.descripcion, 200),
+      exposicionCliente: text(raw.exposicionCliente, SECURITY_CONFIG.maxTranscriptChars)
+    };
+    if (!payload?.producto) {
       sendResponse({ ok: false, error: 'NO_PAYLOAD' });
       return true;
     }
