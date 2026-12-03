@@ -13,6 +13,85 @@
 (() => {
   const LOADS_KEY = "speecherCrmPlanLoads";
 
+  // ── Fecha de cierre: N días hábiles (sin sáb/dom ni feriados nacionales) ──
+  // Feriados de https://api.argentinadatos.com/v1/feriados/{año}. Se cachean
+  // por año en chrome.storage.local y se refrescan cada 7 días.
+  const FERIADOS_KEY = "speecherFeriados";
+  const FERIADOS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+  const DIAS_HABILES_CIERRE = 7;
+
+  function isoLocal(date) {
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  }
+
+  function normalizarFecha(value) {
+    const text = String(value || "").trim();
+    let m = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+    return "";
+  }
+
+  const LOG = "[Speecher feriados]";
+
+  async function feriadosDelAnio(year) {
+    const { [FERIADOS_KEY]: cache = {} } = await chrome.storage.local.get(FERIADOS_KEY);
+    const cached = cache[year];
+    if (cached && Date.now() - cached.at < FERIADOS_TTL_MS) {
+      console.info(`${LOG} ${year}: ${cached.fechas.length} feriados desde caché (consultados ${new Date(cached.at).toLocaleString()})`);
+      return cached.fechas;
+    }
+    const url = `https://api.argentinadatos.com/v1/feriados/${year}`;
+    try {
+      console.info(`${LOG} GET ${url}`);
+      const t0 = performance.now();
+      const res = await fetch(url, { cache: "no-store" });
+      console.info(`${LOG} respuesta HTTP ${res.status} en ${Math.round(performance.now() - t0)} ms`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!Array.isArray(data)) throw new Error("respuesta inesperada");
+      const fechas = data.map((f) => normalizarFecha(f?.fecha)).filter(Boolean);
+      console.info(`${LOG} ${year}: ${fechas.length} feriados recibidos`, data);
+      cache[year] = { at: Date.now(), fechas };
+      await chrome.storage.local.set({ [FERIADOS_KEY]: cache });
+      return fechas;
+    } catch (err) {
+      console.warn(`${LOG} no se pudieron obtener los feriados ${year}${cached ? " (se usa la caché vencida)" : ""}`, err);
+      return cached?.fechas || null; // si hay caché vieja, mejor que nada
+    }
+  }
+
+  // Cuenta N días hábiles incluyendo hoy (si hoy es hábil, es el día 1).
+  async function fechaCierreHabil(dias = DIAS_HABILES_CIERRE, desde = new Date()) {
+    const date = new Date(desde.getFullYear(), desde.getMonth(), desde.getDate());
+    const feriados = new Set();
+    const anios = new Set();
+    const salteados = [];
+    let sinFeriados = false;
+    let contados = 0;
+    for (;;) {
+      const year = date.getFullYear();
+      if (!anios.has(year)) {
+        anios.add(year);
+        const fechas = await feriadosDelAnio(year);
+        if (fechas) fechas.forEach((f) => feriados.add(f));
+        else sinFeriados = true;
+      }
+      const iso = isoLocal(date);
+      const dow = date.getDay();
+      if (feriados.has(iso)) salteados.push(`${iso} (feriado)`);
+      else if (dow !== 0 && dow !== 6 && ++contados >= dias) break;
+      date.setDate(date.getDate() + 1);
+    }
+    const fecha = isoLocal(date);
+    console.info(`${LOG} cierre: ${dias} días hábiles contando desde ${isoLocal(desde)} → ${fecha}`,
+      salteados.length ? `· feriados salteados: ${salteados.join(", ")}` : "· sin feriados en el período",
+      sinFeriados ? "· ⚠ SIN DATOS DE FERIADOS" : "");
+    return { fecha, sinFeriados };
+  }
+
   const MODES = {
     refi: {
       prefix: "r",
@@ -295,6 +374,16 @@
       setStatus(mode, "Buscando la ficha del cliente en Dynamics…");
       const { tab, customer } = await findCrmTab();
 
+      let avisoCierre = "";
+      if (plan.createOpportunity) {
+        setStatus(mode, "Calculando fecha de cierre (días hábiles)…");
+        const cierre = await fechaCierreHabil();
+        plan.oportunidad.fechaCierre = cierre.fecha;
+        if (cierre.sinFeriados) {
+          avisoCierre = `No se pudieron consultar los feriados nacionales: el cierre se calculó con ${DIAS_HABILES_CIERRE} días hábiles sin descontar feriados. Revisalo en la oportunidad.`;
+        }
+      }
+
       setStatus(mode, "Validando datos contra el CRM…");
       // Fijamos el cliente detectado para que validación y carga usen el mismo.
       plan.customerHints = [{ entity: customer.entity, id: customer.id }];
@@ -311,7 +400,8 @@
       if (plan.clienteEmerix && customer.name && !namesLookAlike(plan.clienteEmerix, customer.name)) {
         lines.unshift("⚠ EL CLIENTE ABIERTO EN CRM NO COINCIDE CON EL DE EMERIX ⚠", "");
       }
-      if (preview.warnings?.length) lines.push("", "Avisos:", ...preview.warnings.map((w) => `• ${w}`));
+      const avisos = [...(preview.warnings || []), ...(avisoCierre ? [avisoCierre] : [])];
+      if (avisos.length) lines.push("", "Avisos:", ...avisos.map((w) => `• ${w}`));
       lines.push("", "¿Confirmás la carga en Dynamics?");
 
       if (!confirm(lines.filter((l, i, arr) => l || arr[i - 1]).join("\n"))) {
@@ -365,5 +455,5 @@
 
   // Refi y Reestru tienen su panel en app.html; Préstamos se monta al abrir el módulo.
   Object.keys(MODES).filter((m) => MODES[m].panel).forEach((m) => buildCard(m));
-  window.SpeecherCrmPlan = { mountCard: (mode, container) => buildCard(mode, container) };
+  window.SpeecherCrmPlan = { mountCard: (mode, container) => buildCard(mode, container), fechaCierreHabil };
 })();

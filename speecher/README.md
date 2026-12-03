@@ -1,4 +1,4 @@
-# Speecher 6.7.0
+# Speecher 6.8.0
 
 Speecher es una extensión local de Chrome/Edge que unifica en una sola herramienta:
 
@@ -89,7 +89,7 @@ En la fase **Venta** de Refinanciación y Reestructuración hay una tarjeta **Co
 2. Elegí la **Descripción** y el **Motivo** de la interacción (la exposición se arma sola, se puede editar).
 3. **Confirmar plan y cargar en CRM** valida todo contra el CRM (dry-run) y muestra un resumen con el cliente de CRM vs. el de Emerix y los avisos.
 4. Al aceptar se crea, vía Web API de Dataverse:
-   - la **oportunidad** con los mismos campos que la creación rápida: Cliente, Segmento (el del cliente), Producto (Refinanciación / Reestructuración), Monto ofertado (deuda total) y Fecha estimada de cierre (hoy + 7 días);
+   - la **oportunidad** con los mismos campos que la creación rápida: Cliente, Segmento (el del cliente), Producto (Refinanciación / Reestructuración), Monto ofertado (deuda total) y Fecha estimada de cierre (**7 días hábiles contando hoy**: sin sábados, domingos ni feriados nacionales, según la API de [ArgentinaDatos](https://argentinadatos.com/docs/operations/get-feriados.html) del año en curso — y del siguiente si el plazo cruza de año —; los feriados se guardan en caché una semana y, si la API no responde, se cuentan sólo los días de semana y el diálogo de confirmación lo avisa; el cálculo queda en la consola del dashboard con el prefijo `[Speecher feriados]`);
    - la **interacción** (Cliente, Producto, Descripción, Plataforma Comercial, Motivo, Origen Chat) con la **Exposición vacía**, y el **speech completo como nota "speech"** en su escala de tiempo, igual que la carga manual.
 
 En **Préstamos** hay una tarjeta **Cargar interacción en CRM** que crea sólo la interacción (Producto Préstamos, Descripción Alta, Motivo Consulta-Asesoramiento, Exposición vacía) con el speech como nota "speech". La oportunidad del préstamo se sigue cargando a mano.

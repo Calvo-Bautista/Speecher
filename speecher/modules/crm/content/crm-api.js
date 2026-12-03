@@ -545,8 +545,11 @@
 
 			let closeDateText = '';
 			if (meta.attributes.has('estimatedclosedate')) {
-				const close = new Date();
-				close.setDate(close.getDate() + DEFAULTS.opportunityCloseDays);
+				// La fecha llega calculada desde el dashboard (7 días hábiles,
+				// descontando feriados nacionales). Si no viene, días corridos.
+				const m = String(plan.oportunidad?.fechaCierre || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+				const close = m ? new Date(+m[1], +m[2] - 1, +m[3], 12) : new Date();
+				if (!m) close.setDate(close.getDate() + DEFAULTS.opportunityCloseDays);
 				closeDateText = await setField(payload, meta, 'estimatedclosedate', close);
 			}
 
