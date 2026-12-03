@@ -1,5 +1,5 @@
 (() => {
-  const DOWNLOAD_URL = "https://github.com/nadienuncanada/BAP/archive/refs/heads/main.zip";
+  const DOWNLOAD_URL = "https://github.com/Calvo-Bautista/Speecher/archive/refs/heads/main.zip";
   let mountedRoot = null;
 
   function openLatestVersion() {

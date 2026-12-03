@@ -8,7 +8,6 @@
 //   BAP_CRM_GET_CONTEXT   → cliente (contact/account) abierto en esta pestaña.
 //   BAP_CRM_CONFIRM_PLAN  → crea oportunidad + interacción (speech en notas internas).
 //                           Con dryRun:true sólo arma y valida los payloads.
-//   BAP_CRM_DIAGNOSE      → devuelve metadatos (entidades, campos, requeridos).
 //
 // Los nombres de entidades/campos se descubren por metadatos. Si algo no se
 // detecta bien, se puede forzar desde chrome.storage.local → speecherCrmMapping:
@@ -695,49 +694,6 @@
 		return result;
 	}
 
-	// ── Diagnóstico ───────────────────────────────────────────────────
-
-	async function diagnose(hints = []) {
-		const mapping = await getMapping();
-		const out = { mapping, url: location.origin, customer: null, interaction: null, opportunity: null, errors: [] };
-
-		const describe = (meta) => ({
-			logicalName: meta.logicalName,
-			entitySetName: meta.entitySetName,
-			displayName: meta.displayName,
-			hasNotes: meta.hasNotes,
-			attributes: [...meta.attributes.values()]
-				.filter((a) => a.validForCreate)
-				.map((a) => ({
-					...a,
-					targets: (meta.lookups.get(a.logicalName) || []).map((t) => `${t.entity} via ${t.nav}`),
-				})),
-		});
-
-		try {
-			out.customer = await getCustomerContext(hints);
-		} catch (e) {
-			out.errors.push(`Cliente: ${e.message}`);
-		}
-		try {
-			const meta = await findInteractionEntity(mapping);
-			out.interaction = describe(meta);
-			const notes = findInternalNotesAttribute(meta, mapping);
-			out.interaction.internalNotesAttribute = notes?.logicalName || null;
-			out.interaction.required = missingRequired(meta, {});
-		} catch (e) {
-			out.errors.push(`Interacción: ${e.message}`);
-		}
-		try {
-			const meta = await entityMeta('opportunity');
-			out.opportunity = describe(meta);
-			out.opportunity.required = missingRequired(meta, {});
-		} catch (e) {
-			out.errors.push(`Oportunidad: ${e.message}`);
-		}
-		return out;
-	}
-
 	// ── Mensajería ────────────────────────────────────────────────────
 
 	chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -757,8 +713,6 @@
 				return reply(getCustomerContext(message.hints || []).then((customer) => ({ ok: true, customer })));
 			case 'BAP_CRM_CONFIRM_PLAN':
 				return reply(confirmPlan(message.payload || {}));
-			case 'BAP_CRM_DIAGNOSE':
-				return reply(diagnose(message.hints || []).then((data) => ({ ok: true, data })));
 			default:
 				return false;
 		}
