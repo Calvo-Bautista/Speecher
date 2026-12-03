@@ -31,8 +31,26 @@ function queryAll(selectors, root = document) {
 	return [];
 }
 
+// SEC-09: con chats concurrentes Connect mantiene en el DOM las transcripciones
+// de otros contactos (ocultas). Se toma sólo la visible; si hay más de una
+// visible no se puede saber cuál es la del cliente atendido y no se envía nada.
+function isVisible(node) {
+	if (!node || node.offsetParent === null) return false;
+	const rect = node.getBoundingClientRect();
+	return rect.width > 0 && rect.height > 0;
+}
+
+function visibleTranscriptContainer() {
+	for (const selector of CONNECT_SELECTORS.transcriptContainer) {
+		const visible = Array.from(document.querySelectorAll(selector)).filter(isVisible);
+		if (visible.length === 1) return visible[0];
+		if (visible.length > 1) return null; // ambiguo
+	}
+	return null;
+}
+
 function extractTranscript() {
-	const container = queryFirst(CONNECT_SELECTORS.transcriptContainer);
+	const container = visibleTranscriptContainer();
 	if (!container) return '';
 
 	const rows = queryAll(CONNECT_SELECTORS.messageRows, container);

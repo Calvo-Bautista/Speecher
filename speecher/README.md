@@ -1,4 +1,4 @@
-# Speecher 6.8.0
+# Speecher 6.9.0
 
 Speecher es una extensión local de Chrome/Edge que unifica en una sola herramienta:
 
@@ -94,7 +94,14 @@ En la fase **Venta** de Refinanciación y Reestructuración hay una tarjeta **Co
 
 En **Préstamos** hay una tarjeta **Cargar interacción en CRM** que crea sólo la interacción (Producto Préstamos, Descripción Alta, Motivo Consulta-Asesoramiento, Exposición vacía) con el speech como nota "speech". La oportunidad del préstamo se sigue cargando a mano.
 
-Las llamadas las hace `modules/crm/content/crm-api.js` dentro de la pestaña de Dynamics, usando la sesión del usuario (sin tokens). Los nombres de entidades y campos se descubren por metadatos. Reintentar la misma operación no duplica la oportunidad; **Nueva operación** habilita una nueva carga.
+Las llamadas las hace `modules/crm/content/crm-api.js` dentro de la pestaña de Dynamics, usando la sesión del usuario (sin tokens). Los nombres de entidades y campos se descubren por metadatos.
+
+Controles sobre el cliente (6.9.0):
+
+- Speecher busca el cliente en **todas** las pestañas de Dynamics. Si hay clientes distintos abiertos, pide elegir sobre cuál cargar en lugar de tomar la pestaña más reciente.
+- El cliente elegido queda **fijado**: la validación y la carga usan sólo ese cliente; si no se puede leer, la carga se cancela (no se prueba con otro registro de la página).
+- Si el nombre de Emerix no coincide con el del CRM (se exigen al menos dos palabras en común), se pide una segunda confirmación. Si no hay nombre de Emerix, el diálogo lo avisa.
+- El control de duplicados es por **operación y cliente**: reintentar con el mismo cliente no duplica la oportunidad, y atender a otro cliente sin "Limpiar" sí la crea. "Limpiar" / **Nueva operación** inicia una operación nueva sólo si se confirma el borrado.
 
 Si algún campo del CRM no se detecta bien, se puede forzar en `chrome.storage.local` → `speecherCrmMapping`:
 
@@ -110,6 +117,19 @@ chrome.storage.local.set({ speecherCrmMapping: {
 ## Privacidad
 
 Desde la 6.7.0 Speecher **no guarda historial** de clientes ni de operaciones: se eliminó el módulo Historial y, al actualizar, se borran los registros que hubieran quedado de versiones anteriores (`bap_daily_log`, `speecherHistory`).
+
+Desde la 6.9.0 **no guarda datos de clientes en disco**:
+
+- Los datos de la operación en curso (Refinanciación, Reestructuración y Préstamos) y el control de duplicados se guardan en `chrome.storage.session`: viven sólo en memoria, se borran al cerrar el navegador y vencen a las 8 horas.
+- Los speeches generados no se guardan: se vuelven a generar a partir de los datos.
+- Al actualizar se borra lo que versiones anteriores hubieran dejado en disco (`speechFinanceState`, `speecherPrestamosState`, `speecherCrmPlanLoads`).
+- En disco (`chrome.storage.local`) quedan sólo datos sin información de clientes: catálogo de productos, estadísticas de uso de descripciones, feriados, módulo abierto e identificadores aleatorios de operación.
+
+Con el chat de Amazon Connect:
+
+- Sólo se lee la conversación visible; si hay más de una visible, no se toma ninguna.
+- Lo que se infiere del chat no se escribe solo en Dynamics: al abrir una interacción aparece una **sugerencia** con la clasificación y la exposición, y sólo se completa el formulario con **Completar formulario**. Lo cargado a mano desde el popup se completa directamente, como antes.
+- La sugerencia aparece sólo en el formulario de Interacción, no en otras creaciones rápidas.
 
 La extensión funciona localmente y no envía datos de clientes a servidores externos propios.
 
