@@ -4,7 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Speecher</title>
-<link rel="stylesheet" href="modules/crm/history.css">
 <link rel="stylesheet" href="modules/prestamos/prestamos.css">
 <link rel="stylesheet" href="modules/updates/updates.css">
 <style>
@@ -49,15 +48,6 @@ button.action,.emerix-import,.add-loan{font-size:12px!important}
 .hero-card p{font-size:12px;color:#666;line-height:1.55;margin:0}
 .integration-box{margin-top:18px;padding:16px;border:1px dashed #c8cdd4;background:#fafbfc;border-radius:10px}
 .integration-box code{font-size:11px;background:#eef0f3;padding:2px 5px;border-radius:4px}
-.history-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
-.history-toolbar h2{margin:0;font-size:20px}
-.history-toolbar button{border:1px solid #d0d4da;background:#fff;border-radius:8px;padding:8px 11px;cursor:pointer;font-size:11px;font-weight:700}
-.history-list{display:grid;gap:10px}.history-search-card{background:#fff;border:1px solid #e1e3e6;border-radius:11px;padding:13px 14px;margin-bottom:14px}.history-search-card label{font-size:10px;font-weight:700;color:#555;margin-bottom:6px}.history-search-card input{max-width:360px;background:#fff}
-.history-item{background:#fff;border:1px solid #e1e3e6;border-radius:11px;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px}
-.history-main{min-width:0}
-.history-type{font-size:13px;font-weight:750;margin-bottom:4px}
-.history-meta{font-size:10px;color:#777;line-height:1.45}
-.history-phase{display:inline-block;font-size:9px;padding:4px 7px;border-radius:999px;background:#f2e6e9;color:#8d1024;font-weight:700;margin-left:6px}
 .empty-state{padding:34px;background:#fff;border:1px solid #e1e3e6;border-radius:11px;text-align:center;color:#777;font-size:12px}
 .module-ready{display:inline-block;margin-top:12px;padding:5px 8px;background:#e9f4ed;color:#29643c;border-radius:999px;font-size:10px;font-weight:700}
 @media(max-width:900px){
@@ -81,7 +71,6 @@ button.action,.emerix-import,.add-loan{font-size:12px!important}
     <button class="nav-btn" data-module="prestamos"><span class="nav-icon">P</span> Préstamos</button>
 
     <div class="nav-label">Actividad</div>
-    <button class="nav-btn" data-module="historial"><span class="nav-icon">◷</span> Historial</button>
 
     <div class="sidebar-bottom-actions">
       <button class="nav-btn updates-nav-btn" data-module="updates"><span class="nav-icon">↻</span> Actualizaciones</button>
@@ -193,53 +182,12 @@ button.action,.emerix-import,.add-loan{font-size:12px!important}
     <section id="updatesView" class="standalone-view">
       <div id="updates-root"></div>
     </section>
-
-    <section id="historialView" class="standalone-view">
-      <div class="history-toolbar">
-        <div>
-          <h2>Historial</h2>
-          <div class="mini">Los registros de interacciones y los planes de financiación se almacenan en módulos y claves independientes.</div>
-        </div>
-      </div>
-
-      <div class="history-subtabs" role="tablist" aria-label="Tipos de historial">
-        <button class="history-subtab active" data-history-tab="interacciones">Interacciones</button>
-        <button class="history-subtab" data-history-tab="operaciones">Refi / Reestru / Préstamos</button>
-      </div>
-
-      <div id="historyInteractionsPanel" class="history-panel active">
-        <div id="interaction-history-root"></div>
-      </div>
-
-      <div id="historyOperationsPanel" class="history-panel">
-        <div class="history-toolbar">
-          <div>
-            <h2>Historial de operaciones</h2>
-            <div class="mini">Registro local por documento. Guarda DNI/tipo de documento y datos generales del plan; no guarda nombre, números de tarjeta, cuentas ni texto completo del speech.</div>
-          </div>
-          <button id="clearHistory">Limpiar operaciones</button>
-        </div>
-
-        <div class="history-search-card">
-          <label for="historySearch">Buscar por DNI / documento</label>
-          <input
-            id="historySearch"
-            type="search"
-            inputmode="numeric"
-            autocomplete="off"
-            placeholder="Ej. 5160434"
-          >
-        </div>
-        <div id="historyList" class="history-list"></div>
-      </div>
-    </section>
   </main>
 </div>
 
 <script src="modules/finance/finance.js"></script>
 <script src="modules/finance/crm-plan.js"></script>
 <script src="modules/prestamos/prestamos.js"></script>
-<script src="modules/crm/history.js"></script>
 <script src="modules/updates/updates.js"></script>
 <script src="modules/shell/app-shell.js"></script>
 </body>

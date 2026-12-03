@@ -317,8 +317,7 @@
 
       await saveLoad(key, {
         ...(res.opportunityId ? { opportunityId: res.opportunityId } : {}),
-        ...(res.interactionId ? { interactionId: res.interactionId, interactionEntity: res.interactionEntity } : {}),
-        customerId: customer.id
+        ...(res.interactionId ? { interactionId: res.interactionId, interactionEntity: res.interactionEntity } : {})
       });
 
       const done = [

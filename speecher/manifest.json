@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Speecher",
-  "version": "6.6.0",
-  "description": "Speecher integra carga de interacciones CRM, Refinanciación, Reestructuración, Préstamos, historiales y un módulo de actualizaciones en una única extensión.",
+  "version": "6.7.0",
+  "description": "Speecher integra carga de interacciones CRM, Refinanciación, Reestructuración, Préstamos y un módulo de actualizaciones en una única extensión.",
   "permissions": [
     "activeTab",
     "scripting",

@@ -1,4 +1,4 @@
-# Speecher 6.6.0
+# Speecher 6.7.0
 
 Speecher es una extensión local de Chrome/Edge que unifica en una sola herramienta:
 
@@ -8,8 +8,6 @@ Speecher es una extensión local de Chrome/Edge que unifica en una sola herramie
 - **Refinanciación**.
 - **Reestructuración**.
 - **Préstamos** con importación desde LoanSimulator.
-- **Historial de interacciones**.
-- **Historial de operaciones** de Refi / Reestru / Préstamos.
 
 ## Identidad y flujo principal
 
@@ -29,8 +27,6 @@ speecher/
     ├── crm/
     │   ├── background.js
     │   ├── config.js
-    │   ├── history.css
-    │   ├── history.js
     │   ├── content/
     │   │   ├── connect.js
     │   │   └── crm.js
@@ -49,11 +45,11 @@ speecher/
         └── app-shell.js
 ```
 
-Cada módulo mantiene responsabilidades separadas. La carga CRM no comparte lógica de formulario con Refi/Reestru/Préstamos y los historiales usan almacenamientos independientes.
+Cada módulo mantiene responsabilidades separadas. La carga CRM no comparte lógica de formulario con Refi/Reestru/Préstamos.
 
 ## Carga CRM
 
-El popup permite seleccionar el producto mediante código, elegir la descripción y cargar la exposición del cliente. Mantiene el orden de descripciones por frecuencia de uso diaria y registra el historial local de interacciones.
+El popup permite seleccionar el producto mediante código, elegir la descripción y cargar la exposición del cliente. Mantiene el orden de descripciones por frecuencia de uso diaria.
 
 ## Préstamos
 
@@ -68,14 +64,6 @@ La pestaña **Préstamos** importa información del LoanSimulator de Dynamics CR
 
 El estado del formulario de Préstamos se guarda separado de Refi/Reestru y de la carga CRM.
 
-## Historial
-
-La sección **Historial** del dashboard está dividida en:
-
-1. **Interacciones**: filtro por fecha, borrado individual, limpieza diaria y exportación CSV.
-2. **Refi / Reestru / Préstamos**: historial operativo buscable por DNI/documento cuando el documento puede detectarse.
-
-Limpiar uno de los historiales no elimina el otro.
 
 ## Refinanciación y Reestructuración
 
@@ -92,9 +80,6 @@ En Reestructuración, el monto total de financiación se importa desde:
 #Simulador_TXT_NETO_REFINANCIAR_text
 ```
 
-## Historial operativo sin duplicados
-
-Mientras no se pulse **Nueva operación**, volver a generar un plan para la misma operatoria actualiza el registro de la sesión actual en lugar de crear un duplicado. **Nueva operación** rota la sesión y permite generar un nuevo registro futuro.
 
 ## Confirmar plan en CRM (6.6.0)
 
@@ -121,6 +106,8 @@ chrome.storage.local.set({ speecherCrmMapping: {
 ```
 
 ## Privacidad
+
+Desde la 6.7.0 Speecher **no guarda historial** de clientes ni de operaciones: se eliminó el módulo Historial y, al actualizar, se borran los registros que hubieran quedado de versiones anteriores (`bap_daily_log`, `speecherHistory`).
 
 La extensión funciona localmente y no envía datos de clientes a servidores externos propios.
 
