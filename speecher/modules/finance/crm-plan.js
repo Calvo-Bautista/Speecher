@@ -34,45 +34,62 @@
     return "";
   }
 
+  const LOG = "[Speecher feriados]";
+
   async function feriadosDelAnio(year) {
     const { [FERIADOS_KEY]: cache = {} } = await chrome.storage.local.get(FERIADOS_KEY);
     const cached = cache[year];
-    if (cached && Date.now() - cached.at < FERIADOS_TTL_MS) return cached.fechas;
+    if (cached && Date.now() - cached.at < FERIADOS_TTL_MS) {
+      console.info(`${LOG} ${year}: ${cached.fechas.length} feriados desde caché (consultados ${new Date(cached.at).toLocaleString()})`);
+      return cached.fechas;
+    }
+    const url = `https://api.argentinadatos.com/v1/feriados/${year}`;
     try {
-      const res = await fetch(`https://api.argentinadatos.com/v1/feriados/${year}`, { cache: "no-store" });
+      console.info(`${LOG} GET ${url}`);
+      const t0 = performance.now();
+      const res = await fetch(url, { cache: "no-store" });
+      console.info(`${LOG} respuesta HTTP ${res.status} en ${Math.round(performance.now() - t0)} ms`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (!Array.isArray(data)) throw new Error("respuesta inesperada");
       const fechas = data.map((f) => normalizarFecha(f?.fecha)).filter(Boolean);
+      console.info(`${LOG} ${year}: ${fechas.length} feriados recibidos`, data);
       cache[year] = { at: Date.now(), fechas };
       await chrome.storage.local.set({ [FERIADOS_KEY]: cache });
       return fechas;
     } catch (err) {
-      console.warn(`Speecher: no se pudieron obtener los feriados ${year}`, err);
+      console.warn(`${LOG} no se pudieron obtener los feriados ${year}${cached ? " (se usa la caché vencida)" : ""}`, err);
       return cached?.fechas || null; // si hay caché vieja, mejor que nada
     }
   }
 
+  // Cuenta N días hábiles incluyendo hoy (si hoy es hábil, es el día 1).
   async function fechaCierreHabil(dias = DIAS_HABILES_CIERRE, desde = new Date()) {
     const date = new Date(desde.getFullYear(), desde.getMonth(), desde.getDate());
     const feriados = new Set();
-    const anios = new Map();
+    const anios = new Set();
+    const salteados = [];
     let sinFeriados = false;
     let contados = 0;
-    while (contados < dias) {
-      date.setDate(date.getDate() + 1);
+    for (;;) {
       const year = date.getFullYear();
       if (!anios.has(year)) {
+        anios.add(year);
         const fechas = await feriadosDelAnio(year);
-        anios.set(year, true);
         if (fechas) fechas.forEach((f) => feriados.add(f));
         else sinFeriados = true;
       }
+      const iso = isoLocal(date);
       const dow = date.getDay();
-      if (dow === 0 || dow === 6 || feriados.has(isoLocal(date))) continue;
-      contados += 1;
+      if (feriados.has(iso)) salteados.push(`${iso} (feriado)`);
+      else if (dow !== 0 && dow !== 6 && ++contados >= dias) break;
+      date.setDate(date.getDate() + 1);
     }
-    return { fecha: isoLocal(date), sinFeriados };
+    const fecha = isoLocal(date);
+    console.info(`${LOG} cierre: ${dias} días hábiles contando desde ${isoLocal(desde)} → ${fecha}`,
+      salteados.length ? `· feriados salteados: ${salteados.join(", ")}` : "· sin feriados en el período",
+      sinFeriados ? "· ⚠ SIN DATOS DE FERIADOS" : "");
+    return { fecha, sinFeriados };
   }
 
   const MODES = {
