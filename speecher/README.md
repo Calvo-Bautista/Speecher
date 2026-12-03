@@ -94,7 +94,7 @@ En la fase **Venta** de Refinanciación y Reestructuración hay una tarjeta **Co
 
 Las llamadas las hace `modules/crm/content/crm-api.js` dentro de la pestaña de Dynamics, usando la sesión del usuario (sin tokens). Los nombres de entidades y campos se descubren por metadatos. Reintentar la misma operación no duplica la oportunidad; **Nueva operación** habilita una nueva carga.
 
-**Diagnóstico CRM** descarga `speecher-diagnostico-crm.json` (sólo metadatos: entidades, campos, requeridos). Si algo no se detecta bien, se puede forzar en `chrome.storage.local` → `speecherCrmMapping`:
+Si algún campo del CRM no se detecta bien, se puede forzar en `chrome.storage.local` → `speecherCrmMapping`:
 
 ```js
 chrome.storage.local.set({ speecherCrmMapping: {
@@ -124,7 +124,7 @@ La extensión funciona localmente y no envía datos de clientes a servidores ext
 
 - Nuevo acceso **Actualizaciones** en la parte inferior del sidebar.
 - Incluye un tutorial local en video con el proceso para cargar la extensión.
-- Botón **Descargar última versión** que abre `https://github.com/nadienuncanada/BAP/archive/refs/heads/main.zip`.
+- Botón **Descargar última versión** que abre `https://github.com/Calvo-Bautista/Speecher/archive/refs/heads/main.zip`.
 - El módulo está aislado en `modules/updates/` y no modifica la lógica de Refi, Reestru, Préstamos ni CRM.
 
 ## Hotfix 6.4.1

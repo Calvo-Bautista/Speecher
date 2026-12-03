@@ -84,13 +84,11 @@
       </div>
       <div class="actions">
         <button id="${p}_crm_confirm" class="action danger">Confirmar plan y cargar en CRM</button>
-        <button id="${p}_crm_diag" class="action outline">Diagnóstico CRM</button>
       </div>
       <div id="${p}_crm_status" class="status"></div>`;
     panel.appendChild(card);
 
     el(`${p}_crm_confirm`).addEventListener("click", () => confirmPlan(mode));
-    el(`${p}_crm_diag`).addEventListener("click", () => runDiagnostics(mode));
   }
 
   // ── Pestaña de Dynamics ───────────────────────────────────────────
@@ -335,44 +333,6 @@
       setStatus(mode, `Error: ${error.message || error}`, "#e11d48");
     } finally {
       button.disabled = false;
-    }
-  }
-
-  async function runDiagnostics(mode) {
-    try {
-      setStatus(mode, "Leyendo metadatos del CRM…");
-      const tabs = await chrome.tabs.query({ url: "https://supervielle.crm.dynamics.com/*" });
-      if (!tabs.length) throw new Error("No hay ninguna pestaña de Dynamics CRM abierta.");
-      tabs.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
-
-      let res = null;
-      for (const tab of tabs) {
-        res = await sendToTab(tab.id, { type: "BAP_CRM_DIAGNOSE", hints: await xrmHints(tab.id) });
-        if (!res?.noReceiver) break;
-      }
-      if (!res?.ok) throw new Error(res?.error || "Recargá la pestaña de Dynamics (F5).");
-
-      const d = res.data;
-      // El archivo no incluye datos del cliente, sólo metadatos.
-      const exportable = { ...d, customer: d.customer ? { entity: d.customer.entity } : null };
-      const blob = new Blob([JSON.stringify(exportable, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "speecher-diagnostico-crm.json";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 2500);
-
-      const parts = [
-        `Interacción: ${d.interaction?.logicalName || "NO encontrada"}`,
-        `Notas internas: ${d.interaction?.internalNotesAttribute || "NO detectado"}`,
-        `Requeridos oportunidad: ${d.opportunity?.required?.length ?? "?"}`,
-        `Cliente abierto: ${d.customer ? "sí" : "no"}`
-      ];
-      if (d.errors?.length) parts.push(`Errores: ${d.errors.join(" | ")}`);
-      setStatus(mode, parts.join(" · "), d.errors?.length ? "#d97706" : "#059669");
-    } catch (error) {
-      setStatus(mode, `Error: ${error.message || error}`, "#e11d48");
     }
   }
 
