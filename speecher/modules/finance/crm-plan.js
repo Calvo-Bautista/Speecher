@@ -3,7 +3,9 @@
 // Agrega en la fase "Venta" de Refinanciación y Reestructuración una tarjeta
 // que, al confirmar el plan:
 //   1. crea la oportunidad de Refi/Reestru en el cliente abierto en Dynamics;
-//   2. crea la interacción con el speech completo en "Notas internas".
+//   2. crea la interacción con el speech completo como nota "speech".
+// En Préstamos sólo se carga la interacción (la oportunidad se crea a mano
+// al sacar el préstamo).
 //
 // Las llamadas a la Web API las hace modules/crm/content/crm-api.js dentro de
 // la pestaña del CRM (usa la sesión del usuario). Este archivo sólo arma los
@@ -33,6 +35,14 @@
       cuotasId: "s_v_cuotas",
       cuotaId: "s_v_cuota",
       generate: () => typeof genReestruSale === "function" && genReestruSale()
+    },
+    prestamos: {
+      prefix: "p",
+      producto: "Préstamos",
+      interactionOnly: true,
+      outId: "p_out",
+      // Generar escribe el speech en #p_out antes de su primer await.
+      generate: () => el("p_generate")?.click()
     }
   };
 
@@ -63,16 +73,23 @@
 
   // ── UI ─────────────────────────────────────────────────────────────
 
-  function buildCard(mode) {
+  function buildCard(mode, container = null) {
     const cfg = MODES[mode];
     const p = cfg.prefix;
-    const panel = el(cfg.panel);
+    const panel = container || (cfg.panel && el(cfg.panel));
     if (!panel || el(`${p}_crm_card`)) return;
 
     const card = document.createElement("div");
-    card.className = "card";
+    card.className = cfg.interactionOnly ? "sp-loan-card" : "card";
     card.id = `${p}_crm_card`;
-    card.innerHTML = `
+    card.innerHTML = cfg.interactionOnly ? `
+      <div class="section-title"><h2>Cargar interacción en CRM</h2><span class="badge">API</span></div>
+      <div class="mini">Con la ficha del cliente abierta en Dynamics, crea la interacción de ${cfg.producto} (sin exposición) con el speech completo como nota en su escala de tiempo. La oportunidad se carga a mano.</div>
+      <div class="mini">Interacción: ${cfg.producto} · Descripción ${INTERACCION.descripcion} · Motivo ${INTERACCION.motivo}</div>
+      <div class="actions">
+        <button id="${p}_crm_confirm" class="action danger">Cargar interacción en CRM</button>
+      </div>
+      <div id="${p}_crm_status" class="status"></div>` : `
       <div class="section-title"><h2>Confirmar plan en CRM</h2><span class="badge">API</span></div>
       <div class="mini">Con la ficha del cliente abierta en Dynamics, crea la oportunidad de ${cfg.producto} y la interacción (sin exposición) con el speech completo como nota en su escala de tiempo.</div>
       <div class="grid">
@@ -184,7 +201,7 @@
     const speech = val(cfg.outId);
     if (!speech) throw new Error("Generá el speech de venta antes de confirmar.");
 
-    const nombre = val(cfg.nombreId);
+    const nombre = cfg.nombreId ? val(cfg.nombreId) : "";
     const cuotas = val(cfg.cuotasId);
     const cuota = val(cfg.cuotaId);
     const totalText = val(cfg.totalId);
@@ -216,8 +233,8 @@
         montoTotal: Number.isFinite(total) ? total : null,
         detalle
       },
-      createInteraction: el(`${p}_crm_do_int`)?.checked !== false,
-      createOpportunity: el(`${p}_crm_do_opp`)?.checked !== false
+      createInteraction: cfg.interactionOnly || el(`${p}_crm_do_int`)?.checked !== false,
+      createOpportunity: !cfg.interactionOnly && el(`${p}_crm_do_opp`)?.checked !== false
     };
   }
 
@@ -346,5 +363,7 @@
     .crm-checks input{width:auto}`;
   document.head.appendChild(style);
 
-  Object.keys(MODES).forEach(buildCard);
+  // Refi y Reestru tienen su panel en app.html; Préstamos se monta al abrir el módulo.
+  Object.keys(MODES).filter((m) => MODES[m].panel).forEach((m) => buildCard(m));
+  window.SpeecherCrmPlan = { mountCard: (mode, container) => buildCard(mode, container) };
 })();

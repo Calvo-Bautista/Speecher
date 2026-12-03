@@ -92,6 +92,8 @@ En la fase **Venta** de Refinanciación y Reestructuración hay una tarjeta **Co
    - la **oportunidad** con los mismos campos que la creación rápida: Cliente, Segmento (el del cliente), Producto (Refinanciación / Reestructuración), Monto ofertado (deuda total) y Fecha estimada de cierre (hoy + 7 días);
    - la **interacción** (Cliente, Producto, Descripción, Plataforma Comercial, Motivo, Origen Chat) con la **Exposición vacía**, y el **speech completo como nota "speech"** en su escala de tiempo, igual que la carga manual.
 
+En **Préstamos** hay una tarjeta **Cargar interacción en CRM** que crea sólo la interacción (Producto Préstamos, Descripción Alta, Motivo Consulta-Asesoramiento, Exposición vacía) con el speech como nota "speech". La oportunidad del préstamo se sigue cargando a mano.
+
 Las llamadas las hace `modules/crm/content/crm-api.js` dentro de la pestaña de Dynamics, usando la sesión del usuario (sin tokens). Los nombres de entidades y campos se descubren por metadatos. Reintentar la misma operación no duplica la oportunidad; **Nueva operación** habilita una nueva carga.
 
 Si algún campo del CRM no se detecta bien, se puede forzar en `chrome.storage.local` → `speecherCrmMapping`:

@@ -522,6 +522,8 @@
       `;
 
       bindEvents();
+      // Tarjeta "Cargar interacción en CRM" (modules/finance/crm-plan.js).
+      window.SpeecherCrmPlan?.mountCard("prestamos", root.querySelector(".sp-loan-shell"));
       await restoreState();
     },
 
