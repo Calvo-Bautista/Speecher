@@ -8,16 +8,17 @@
 //   BAP_CRM_GET_CONTEXT   → cliente (contact/account) abierto en esta pestaña.
 //   BAP_CRM_CONFIRM_PLAN  → crea oportunidad + interacción (speech en notas internas).
 //                           Con dryRun:true sólo arma y valida los payloads.
-//   BAP_CRM_FIND_CUSTOMER → busca el contacto por DNI (popup).
+//   BAP_CRM_FIND_CUSTOMER → busca el cliente (Cuenta) por número de documento (popup).
 //   BAP_CRM_CREATE_INTERACTION → crea la interacción del popup sobre el
-//                           contacto de ese DNI.
+//                           cliente de ese documento.
 //
 // Los nombres de entidades/campos se descubren por metadatos. Si algo no se
 // detecta bien, se puede forzar desde chrome.storage.local → speecherCrmMapping:
 //   {
 //     interactionEntity: 'spv_interaction',
 //     internalNotesAttribute: 'spv_internalnotes',
-//     customerDocumentAttribute: 'spv_documentnumber', // campo DNI del Contacto
+//     customerDocumentEntity: 'account',                  // dónde está el documento del cliente
+//     customerDocumentAttribute: 'spv_identificationnumber',
 //     interactionExtraFields: { spv_algo: 'Valor' },
 //     opportunityExtraFields: { spv_tipo: 'Refinanciación' }
 //   }
@@ -507,63 +508,46 @@
 	// ── Cliente por DNI (popup) ───────────────────────────────────────
 
 	const DNI_RE = /^\d{6,8}$/; // DNI, LC o LE
-	const DOCUMENT_NAME_RE = /(^|[^a-z])(dni|documento|nro.?doc|num.{0,8}doc|document(o|number|id)?)([^a-z]|$)/i;
-
-	// Campos de texto del Contacto que pueden guardar el DNI.
-	async function documentAttributes(mapping) {
-		const meta = await entityMeta('contact');
-		if (mapping.customerDocumentAttribute) {
-			const forced = meta.attributes.get(mapping.customerDocumentAttribute);
-			if (!forced) throw new Error(`El campo ${mapping.customerDocumentAttribute} no existe en Contacto.`);
-			return [forced];
-		}
-		return [...meta.attributes.values()]
-			.filter((a) => a.type === 'String')
-			.filter((a) => DOCUMENT_NAME_RE.test(a.logicalName) || DOCUMENT_NAME_RE.test(normalize(a.displayName)))
-			.filter((a) => !/tipo|type/i.test(a.logicalName) && !/tipo/i.test(normalize(a.displayName)))
-			.slice(0, 8);
-	}
+	// Los clientes se identifican por la Cuenta: "Número de Documento"
+	// (spv_identificationnumber). Se puede forzar con speecherCrmMapping:
+	//   customerDocumentEntity: 'account', customerDocumentAttribute: 'spv_identificationnumber'
+	const DOCUMENT_DEFAULT = { entity: 'account', attribute: 'spv_identificationnumber' };
 
 	/*
-	 * Busca el Contacto activo cuyo DNI es exactamente `dni` (sin puntos o con
-	 * puntos). Sólo devuelve un cliente si hay UNO: con cero o varios, error.
+	 * Busca el cliente activo cuyo documento es exactamente `dni` (sin puntos
+	 * o con puntos). Sólo devuelve un cliente si hay UNO: con cero o varios, error.
 	 */
 	async function findCustomerByDocument(dni) {
 		const value = String(dni || '').replace(/\./g, '');
 		if (!DNI_RE.test(value)) throw new Error('Número de documento inválido.');
 		const mapping = await getMapping();
-		const meta = await entityMeta('contact');
-		const attrs = await documentAttributes(mapping);
-		if (!attrs.length) {
-			throw new Error('No se encontró el campo DNI en Contacto. Definí speecherCrmMapping.customerDocumentAttribute.');
+		const entity = ['account', 'contact'].includes(mapping.customerDocumentEntity)
+			? mapping.customerDocumentEntity
+			: DOCUMENT_DEFAULT.entity;
+		const attribute = mapping.customerDocumentAttribute || DOCUMENT_DEFAULT.attribute;
+		const meta = await entityMeta(entity);
+		const attr = meta.attributes.get(attribute);
+		if (!attr || attr.type !== 'String') {
+			throw new Error(`No existe el campo de documento ${attribute} en ${meta.displayName || entity}. Revisá speecherCrmMapping.`);
 		}
+
 		const dotted = value.replace(/^(\d{1,2})(\d{3})(\d{3})$/, '$1.$2.$3');
-		const ids = new Map();
-		let queried = 0;
-		for (const attr of attrs) {
-			const cond = [value, dotted].map((v) => `${attr.logicalName} eq '${v}'`).join(' or ');
-			const filter = encodeURIComponent(`(${cond}) and statecode eq 0`);
-			try {
-				const json = await api(`${meta.entitySetName}?$select=${meta.primaryId},${meta.primaryName}&$filter=${filter}&$top=5`);
-				queried++;
-				for (const row of json.value || []) ids.set(row[meta.primaryId], row[meta.primaryName] || '');
-			} catch (_e) { /* campo no filtrable: seguimos con el resto */ }
-		}
-		if (!queried) throw new Error('No se pudo buscar el DNI en Contacto (sin permisos o campo no filtrable).');
-		if (ids.size === 0) {
-			throw new Error(`No hay un cliente activo con documento ${value} en el CRM (campos revisados: ${attrs.map((a) => a.displayName || a.logicalName).join(', ')}).`);
-		}
-		if (ids.size > 1) {
-			throw new Error(`Hay ${ids.size} clientes con documento ${value} en el CRM: cargá la interacción a mano.`);
-		}
-		const [id] = ids.keys();
-		return loadCustomer({ entity: 'contact', id: String(id).toLowerCase() });
+		const values = [...new Set([value, dotted])];
+		const cond = values.map((v) => `${attribute} eq '${v}'`).join(' or ');
+		const state = meta.attributes.has('statecode') ? ' and statecode eq 0' : '';
+		const filter = encodeURIComponent(`(${cond})${state}`);
+		const json = await api(`${meta.entitySetName}?$select=${meta.primaryId},${meta.primaryName}&$filter=${filter}&$top=5`);
+		const ids = [...new Set((json.value || []).map((row) => String(row[meta.primaryId]).toLowerCase()))];
+
+		if (ids.length === 0) throw new Error(`No hay un cliente activo con documento ${value} en el CRM.`);
+		if (ids.length > 1) throw new Error(`Hay ${ids.length} clientes con documento ${value} en el CRM: cargá la interacción a mano.`);
+		return loadCustomer({ entity, id: ids[0] });
 	}
 
 	/*
-	 * Interacción del popup: se crea por API sobre el contacto del DNI que el
-	 * agente ve en Connect. customerId es el que el popup le mostró; si el DNI
-	 * ahora resuelve a otro contacto, no se carga.
+	 * Interacción del popup: se crea por API sobre el cliente del documento que el
+	 * agente ve en Connect. customerId es el que el popup le mostró; si el número
+	 * ahora resuelve a otro cliente, no se carga.
 	 */
 	async function createManualInteraction(input = {}) {
 		const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');

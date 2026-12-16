@@ -51,11 +51,11 @@ Cada módulo mantiene responsabilidades separadas. La carga CRM no comparte lóg
 
 El popup permite seleccionar el producto, elegir la descripción y cargar la exposición del cliente. Mantiene el orden de descripciones por frecuencia de uso diaria.
 
-- **Cliente:** arriba del formulario se muestra el **documento** (DNI, LC o LE) del cliente que está en pantalla en Amazon Connect (título del perfil, `h2.attribute-section-title`, p.ej. "LC 1234567 | NOMBRE | APELLIDO") y el nombre del contacto de Dynamics que tiene ese número. La interacción se carga sobre ese contacto.
+- **Cliente:** arriba del formulario se muestra el **documento** (DNI, LC o LE) del cliente que está en pantalla en Amazon Connect (título del perfil, `h2.attribute-section-title`, p.ej. "LC 1234567 | NOMBRE | APELLIDO") y el nombre del cliente de Dynamics (Cuenta) cuyo **Número de Documento** (`spv_identificationnumber`) es ese número. La interacción se carga sobre esa cuenta.
   - Si no se ve ningún documento, o se ven dos distintos (chats en paralelo, varias pestañas), no se carga.
-  - Si en el CRM no hay un contacto activo con ese número, o hay más de uno, no se carga.
+  - Si en el CRM no hay una cuenta activa con ese número, o hay más de una, no se carga.
   - Al apretar **Cargar en CRM** se vuelve a leer Connect: si el cliente en pantalla cambió, se cancela.
-  - El campo DNI del Contacto se detecta por su nombre (DNI / Documento). Si no lo encuentra, se puede forzar con `speecherCrmMapping.customerDocumentAttribute`.
+  - El campo se puede cambiar con `speecherCrmMapping.customerDocumentEntity` / `customerDocumentAttribute`.
 - **Cargar en CRM:** crea la interacción por la **Web API** de Dynamics (como Refi/Reestru/Préstamos), con Producto, Descripción, Motivo Consulta-Asesoramiento, Origen Chat, Plataforma Comercial y la exposición escrita. Ya no hace falta abrir el formulario de interacción.
 
 - **Producto:** se puede escribir el código (`tc`, `ca`…) o parte del nombre (`masc`, `plazo fijo`); aparece una lista de coincidencias para elegir con clic o con las flechas y Enter. Si lo escrito coincide con un solo producto, se usa ese.
@@ -124,7 +124,8 @@ Si algún campo del CRM no se detecta bien, se puede forzar en `chrome.storage.l
 chrome.storage.local.set({ speecherCrmMapping: {
   interactionEntity: 'spv_interaction',
   internalNotesAttribute: 'spv_internalnotes',
-  customerDocumentAttribute: 'campo_dni_del_contacto',
+  customerDocumentEntity: 'account',
+  customerDocumentAttribute: 'spv_identificationnumber',
   interactionExtraFields: { /* campo: valor o nombre a buscar */ },
   opportunityExtraFields: { /* campo: valor o nombre a buscar */ }
 }});
