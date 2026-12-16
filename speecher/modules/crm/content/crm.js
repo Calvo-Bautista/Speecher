@@ -729,15 +729,8 @@ function hydrateFromLatestInteraction() {
 			if (dismissedFingerprint && dismissedFingerprint === fingerprint) return;
 			if (fingerprint === lastAppliedFingerprint) return;
 
-			// Lo cargado a mano en el popup se completa directo (lo pidió el agente).
-			if (interaction.source !== 'manual') {
-				showSuggestionBar(interaction, fingerprint, response.latestUpdatedAt);
-				return;
-			}
-
-			const report = await fillInteraction(interaction);
-			lastAppliedFingerprint = fingerprint;
-			showConfirmBar(interaction, report, fingerprint);
+			// Lo inferido del chat sólo se sugiere (el popup ya carga por API).
+			showSuggestionBar(interaction, fingerprint, response.latestUpdatedAt);
 		})()
 			.catch(() => {
 				showToast('Error al completar campos en CRM.', 'error');

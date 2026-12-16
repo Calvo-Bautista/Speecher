@@ -8,12 +8,17 @@
 //   BAP_CRM_GET_CONTEXT   → cliente (contact/account) abierto en esta pestaña.
 //   BAP_CRM_CONFIRM_PLAN  → crea oportunidad + interacción (speech en notas internas).
 //                           Con dryRun:true sólo arma y valida los payloads.
+//   BAP_CRM_FIND_CUSTOMER → busca el cliente (Cuenta) por número de documento (popup).
+//   BAP_CRM_CREATE_INTERACTION → crea la interacción del popup sobre el
+//                           cliente de ese documento.
 //
 // Los nombres de entidades/campos se descubren por metadatos. Si algo no se
 // detecta bien, se puede forzar desde chrome.storage.local → speecherCrmMapping:
 //   {
 //     interactionEntity: 'spv_interaction',
 //     internalNotesAttribute: 'spv_internalnotes',
+//     customerDocumentEntity: 'account',                  // dónde está el documento del cliente
+//     customerDocumentAttribute: 'spv_identificationnumber',
 //     interactionExtraFields: { spv_algo: 'Valor' },
 //     opportunityExtraFields: { spv_tipo: 'Refinanciación' }
 //   }
@@ -500,6 +505,79 @@
 		return null;
 	}
 
+	// ── Cliente por DNI (popup) ───────────────────────────────────────
+
+	const DNI_RE = /^\d{6,8}$/; // DNI, LC o LE
+	// Los clientes se identifican por la Cuenta: "Número de Documento"
+	// (spv_identificationnumber). Se puede forzar con speecherCrmMapping:
+	//   customerDocumentEntity: 'account', customerDocumentAttribute: 'spv_identificationnumber'
+	const DOCUMENT_DEFAULT = { entity: 'account', attribute: 'spv_identificationnumber' };
+
+	/*
+	 * Busca el cliente activo cuyo documento es exactamente `dni` (sin puntos
+	 * o con puntos). Sólo devuelve un cliente si hay UNO: con cero o varios, error.
+	 */
+	async function findCustomerByDocument(dni) {
+		const value = String(dni || '').replace(/\./g, '');
+		if (!DNI_RE.test(value)) throw new Error('Número de documento inválido.');
+		const mapping = await getMapping();
+		const entity = ['account', 'contact'].includes(mapping.customerDocumentEntity)
+			? mapping.customerDocumentEntity
+			: DOCUMENT_DEFAULT.entity;
+		const attribute = mapping.customerDocumentAttribute || DOCUMENT_DEFAULT.attribute;
+		const meta = await entityMeta(entity);
+		const attr = meta.attributes.get(attribute);
+		if (!attr || attr.type !== 'String') {
+			throw new Error(`No existe el campo de documento ${attribute} en ${meta.displayName || entity}. Revisá speecherCrmMapping.`);
+		}
+
+		const dotted = value.replace(/^(\d{1,2})(\d{3})(\d{3})$/, '$1.$2.$3');
+		const values = [...new Set([value, dotted])];
+		const cond = values.map((v) => `${attribute} eq '${v}'`).join(' or ');
+		const state = meta.attributes.has('statecode') ? ' and statecode eq 0' : '';
+		const filter = encodeURIComponent(`(${cond})${state}`);
+		const json = await api(`${meta.entitySetName}?$select=${meta.primaryId},${meta.primaryName}&$filter=${filter}&$top=5`);
+		const ids = [...new Set((json.value || []).map((row) => String(row[meta.primaryId]).toLowerCase()))];
+
+		if (ids.length === 0) throw new Error(`No hay un cliente activo con documento ${value} en el CRM.`);
+		if (ids.length > 1) throw new Error(`Hay ${ids.length} clientes con documento ${value} en el CRM: cargá la interacción a mano.`);
+		return loadCustomer({ entity, id: ids[0] });
+	}
+
+	/*
+	 * Interacción del popup: se crea por API sobre el cliente del documento que el
+	 * agente ve en Connect. customerId es el que el popup le mostró; si el número
+	 * ahora resuelve a otro cliente, no se carga.
+	 */
+	async function createManualInteraction(input = {}) {
+		const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+		const customerId = String(input.customerId || '').toLowerCase();
+		if (!GUID_RE.test(customerId)) throw new Error('Cliente no confirmado: volvé a abrir el popup.');
+		const productoNombre = text(input.productoNombre, 200);
+		const descripcion = text(input.descripcion, 200);
+		if (!productoNombre || !descripcion) throw new Error('Falta el producto o la descripción.');
+
+		const customer = await findCustomerByDocument(input.dni);
+		if (customer.id !== customerId) {
+			throw new Error('El documento ahora corresponde a otro cliente del CRM. Volvé a abrir el popup.');
+		}
+		const productId = String(input.productId || '').toLowerCase();
+		return confirmPlan({
+			productoNombre,
+			productId: GUID_RE.test(productId) ? productId : null,
+			descripcion,
+			motivo: text(input.motivo, 200) || 'Consulta-Asesoramiento',
+			origen: text(input.origen, 100) || 'Chat',
+			plataforma: text(input.plataforma, 100) || 'Comercial',
+			exposicion: text(input.exposicion, 4000),
+			speech: '',
+			createInteraction: true,
+			createOpportunity: false,
+			customerHints: [{ entity: customer.entity, id: customer.id }],
+			dryRun: Boolean(input.dryRun),
+		});
+	}
+
 	// ── Confirmación de plan ──────────────────────────────────────────
 
 	/*
@@ -531,7 +609,10 @@
 		summary.push(`Cliente CRM: ${customer.name || customer.id}`);
 
 		// Producto (se usa en interacción, descripción y oportunidad)
-		const product = await findRecordByName('spv_product', plan.productoNombre);
+		// El popup manda el id del catálogo (hay nombres repetidos entre bancas).
+		const product = plan.productId && GUID_RE.test(plan.productId)
+			? { entity: 'spv_product', id: plan.productId, name: plan.productoNombre }
+			: await findRecordByName('spv_product', plan.productoNombre);
 
 		// ── Oportunidad
 		let opportunity = null;
@@ -618,18 +699,21 @@
 				await setField(payload, meta, fields.exposicion, plan.exposicion);
 			}
 
-			// Speech completo → notas internas
-			const notesAttr = findInternalNotesAttribute(meta, mapping);
+			// Speech completo → notas internas (la carga del popup no lleva speech)
+			const speech = typeof plan.speech === 'string' ? plan.speech : '';
+			const notesAttr = speech ? findInternalNotesAttribute(meta, mapping) : null;
 			let speechAsAnnotation = false;
-			if (notesAttr) {
+			if (!speech) {
+				// sin speech: no hay nota que adjuntar
+			} else if (notesAttr) {
 				const max = await memoMaxLength(meta.logicalName, notesAttr.logicalName);
-				if (max && plan.speech.length > max) {
+				if (max && speech.length > max) {
 					const suffix = '\n[…continúa en la nota adjunta]';
-					payload[notesAttr.logicalName] = plan.speech.slice(0, max - suffix.length) + suffix;
+					payload[notesAttr.logicalName] = speech.slice(0, max - suffix.length) + suffix;
 					speechAsAnnotation = true;
-					warnings.push(`El speech (${plan.speech.length} car.) supera el máximo de "${notesAttr.displayName}" (${max}); se adjunta completo como nota.`);
+					warnings.push(`El speech (${speech.length} car.) supera el máximo de "${notesAttr.displayName}" (${max}); se adjunta completo como nota.`);
 				} else {
-					payload[notesAttr.logicalName] = plan.speech;
+					payload[notesAttr.logicalName] = speech;
 				}
 				summary.push(`Speech en: ${notesAttr.displayName || notesAttr.logicalName}`);
 			} else {
@@ -734,6 +818,10 @@
 				return reply(getCustomerContext(message.hints || []).then((customer) => ({ ok: true, customer })));
 			case 'BAP_CRM_CONFIRM_PLAN':
 				return reply(confirmPlan(message.payload || {}));
+			case 'BAP_CRM_FIND_CUSTOMER':
+				return reply(findCustomerByDocument(message.dni).then((customer) => ({ ok: true, customer })));
+			case 'BAP_CRM_CREATE_INTERACTION':
+				return reply(createManualInteraction(message.payload || {}));
 			default:
 				return false;
 		}

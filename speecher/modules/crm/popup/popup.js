@@ -10,6 +10,107 @@ import {
 import { PRODUCT_MAP as BASE_PRODUCT_MAP } from './data.js';
 
 const MAX_SUGGESTIONS = 8;
+const CONNECT_URLS = ['https://*.my.connect.aws/*', 'https://*.amazonaws.com/connect/*'];
+const CRM_URL = 'https://supervielle.crm.dynamics.com/*';
+const DNI_RE = /^\d{6,8}$/;
+const DOC_TYPE_RE = /^(DNI|LC|LE|CI|DU)$/;
+
+/*
+ * Se inyecta en cada frame de Amazon Connect: devuelve los documentos que se
+ * ven en el título del perfil del cliente, p.ej. "DNI 12345678 | NOMBRE |
+ * APELLIDO" o "LC 5109620 | …" (h2.attribute-section-title). Ignora frames
+ * ocultos y el chat, donde el cliente podría escribir otro número. Tiene que
+ * ser autocontenida (corre en la página).
+ */
+export function readDniInFrame() {
+  if (!document.body || window.innerWidth === 0 || window.innerHeight === 0) return [];
+  const DOC = /^\s*(DNI|LC|LE|CI|DU)\s*:?\s*(\d{1,2}\.?\d{3}\.?\d{3}|\d{6})\s*(\||$)/i;
+  const CHAT = '[role="log"], [data-testid="chat-transcript"], .chat-transcript, .transcript, textarea, [contenteditable="true"], input';
+  const found = new Map();
+  const visible = (el) => el && !el.closest(CHAT) && el.getClientRects().length > 0;
+  const add = (text, el) => {
+    const m = String(text || '').match(DOC);
+    if (!m || !visible(el)) return;
+    const numero = m[2].replace(/\./g, '');
+    found.set(numero, { tipo: m[1].toUpperCase(), numero });
+  };
+  // 1) Título del perfil de Customer Profiles.
+  document.querySelectorAll('h2.attribute-section-title').forEach((h) => add(h.textContent, h));
+  // 2) Si cambia la clase, cualquier texto que empiece con "DNI/LC/LE 123…".
+  if (!found.size) {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) add(node.nodeValue, node.parentElement);
+  }
+  return [...found.values()];
+}
+
+/*
+ * Documento del cliente que el agente tiene en pantalla en Connect. Si no hay
+ * ninguno o hay más de uno distinto (chats en paralelo, varias pestañas), no
+ * se elige: la carga queda bloqueada.
+ */
+async function readConnectDni() {
+  const tabs = await chrome.tabs.query({ url: CONNECT_URLS });
+  if (!tabs.length) return { error: 'No hay una pestaña de Amazon Connect abierta.' };
+  const found = new Map();
+  for (const tab of tabs) {
+    try {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        func: readDniInFrame
+      });
+      for (const r of results || []) {
+        for (const doc of Array.isArray(r?.result) ? r.result : []) {
+          if (DNI_RE.test(doc?.numero) && DOC_TYPE_RE.test(doc?.tipo)) found.set(doc.numero, doc);
+        }
+      }
+    } catch (_e) { /* pestaña sin acceso: seguimos */ }
+  }
+  if (found.size === 0) return { error: 'No se ve el documento del cliente en Amazon Connect (abrí su perfil).' };
+  if (found.size > 1) {
+    const list = [...found.values()].map((d) => `${d.tipo} ${d.numero}`).join(', ');
+    return { error: `Hay más de un cliente a la vista en Connect (${list}): dejá abierto sólo su chat.` };
+  }
+  const [doc] = found.values();
+  return { dni: doc.numero, tipo: doc.tipo };
+}
+
+function sendToTab(tabId, message) {
+  return new Promise((resolve) => {
+    chrome.tabs.sendMessage(tabId, message, (response) => {
+      if (chrome.runtime.lastError) {
+        resolve({ ok: false, noReceiver: true });
+        return;
+      }
+      resolve(response || { ok: false, error: 'Sin respuesta del CRM.' });
+    });
+  });
+}
+
+// Manda el mensaje a la primera pestaña de Dynamics que responda (todas comparten la sesión).
+async function sendToCrm(message) {
+  const tabs = await chrome.tabs.query({ url: CRM_URL });
+  if (!tabs.length) throw new Error('No hay ninguna pestaña de Dynamics CRM abierta.');
+  tabs.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+  for (const tab of tabs) {
+    const res = await sendToTab(tab.id, message);
+    if (!res?.noReceiver) return res;
+  }
+  throw new Error('Recargá la pestaña de Dynamics (F5) para que Speecher pueda conectarse.');
+}
+
+// DNI de Connect → contacto del CRM. Devuelve { dni, customer } o { dni?, error }.
+export async function resolveTarget() {
+  const connect = await readConnectDni();
+  if (connect.error) return connect;
+  try {
+    const res = await sendToCrm({ type: 'BAP_CRM_FIND_CUSTOMER', dni: connect.dni });
+    if (!res?.ok || !res.customer?.id) return { ...connect, error: res?.error || 'No se encontró el cliente en el CRM.' };
+    return { ...connect, customer: { id: res.customer.id, name: res.customer.name || '' } };
+  } catch (e) {
+    return { ...connect, error: e.message || String(e) };
+  }
+}
 
 /*
  * Busca productos por código o por nombre. Cada palabra escrita tiene que
@@ -53,6 +154,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const exportDataJsBtn = document.getElementById('exportDataJsBtn');
   const helpList = helpPanel?.querySelector('.help-list');
   const suggestionsList = document.getElementById('productSuggestions');
+  const customerBox = document.getElementById('customerTarget');
+  const customerDni = document.getElementById('customerDni');
+  const customerName = document.getElementById('customerName');
+  let target = null; // { dni, customer } que se le mostró al agente
   let suggestions = [];
   let activeSuggestion = -1;
 
@@ -64,6 +169,19 @@ document.addEventListener('DOMContentLoaded', () => {
   function setStatus(message, color) {
     statusDiv.textContent = message;
     statusDiv.style.color = color || '#059669';
+  }
+
+  function showTarget(t) {
+    customerBox.classList.toggle('ok', Boolean(t?.customer));
+    customerBox.classList.toggle('error', Boolean(t?.error));
+    customerDni.textContent = t?.dni ? `${t.tipo || 'DNI'} ${t.dni}` : 'Sin documento';
+    customerName.textContent = t?.customer ? (t.customer.name || 'Cliente del CRM') : (t?.error || '');
+  }
+
+  async function refreshTarget() {
+    target = await resolveTarget();
+    showTarget(target);
+    return target;
   }
 
   function updateCatalogMeta() {
@@ -124,6 +242,9 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
   });
+
+  // Le damos un momento a Connect por si el clic en "Link CRM" abre la ficha.
+  setTimeout(refreshTarget, 300);
 
   helpBtn?.addEventListener('click', () => { helpPanel.hidden = !helpPanel.hidden; });
   helpClose?.addEventListener('click', () => { helpPanel.hidden = true; });
@@ -274,6 +395,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const producto = map[code];
     const descripcion = descriptionSelect.value;
     const exposicion = expositionInput.value.trim();
+    if (submitBtn.disabled) return;
 
     if (!producto) {
       setStatus('Error: elegí un producto (código o nombre).', '#e11d48');
@@ -285,29 +407,49 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     submitBtn.disabled = true;
-    setStatus('Preparando carga…', '#6b7280');
-
-    const payload = {
-      origen: 'Chat',
-      producto,
-      motivo: 'Consulta-Asesoramiento',
-      descripcion,
-      exposicionCliente: exposicion
-    };
-
-    chrome.runtime.sendMessage({ type: 'BAP_SEED_MANUAL_INTERACTION', payload }, (response) => {
-      submitBtn.disabled = false;
-      if (chrome.runtime.lastError || !response?.ok) {
-        setStatus('Error al preparar la carga en CRM.', '#e11d48');
-        return;
+    try {
+      setStatus('Verificando el cliente…', '#6b7280');
+      // Se vuelve a leer Connect: tiene que seguir siendo el cliente que se mostró.
+      const shown = target;
+      const now = await refreshTarget();
+      if (!now?.customer) throw new Error(now?.error || 'No se pudo identificar al cliente.');
+      if (shown?.customer && (shown.dni !== now.dni || shown.customer.id !== now.customer.id)) {
+        throw new Error('El cliente en pantalla cambió: revisá el documento y volvé a cargar.');
       }
+
+      setStatus('Cargando interacción en Dynamics…', '#6b7280');
+      const res = await sendToCrm({
+        type: 'BAP_CRM_CREATE_INTERACTION',
+        payload: {
+          dni: now.dni,
+          customerId: now.customer.id,
+          productoNombre: producto,
+          productId: currentCatalog.productIds?.[code] || null,
+          descripcion,
+          motivo: 'Consulta-Asesoramiento',
+          origen: 'Chat',
+          plataforma: 'Comercial',
+          exposicion: exposicion
+        }
+      });
+      if (!res?.ok || !res.interactionId) throw new Error(res?.error || 'No se pudo crear la interacción.');
+      if (res.customer?.id && res.customer.id !== now.customer.id) {
+        console.error('Speecher CRM: cliente distinto al mostrado', { mostrado: now.customer, cargado: res.customer });
+        throw new Error(`Revisá en Dynamics: la interacción quedó en ${res.customer.name || res.customer.id}.`);
+      }
+      if (res.warnings?.length) console.warn('Speecher CRM:', res.warnings);
+      console.info('[Speecher CRM] interacción creada por API', { interactionId: res.interactionId });
 
       recordUsage(code, descripcion, () => {
         loadStats((stats) => { currentStats = stats; });
-        setStatus('¡Cargado con éxito!', '#059669');
-        setTimeout(() => window.close(), 1200);
       });
-    });
+      setStatus(`✔ Interacción cargada para ${now.tipo || 'DNI'} ${now.dni} (${now.customer.name || 'cliente'}).`, '#059669');
+      setTimeout(() => window.close(), 1800);
+    } catch (error) {
+      console.error('Speecher CRM:', error);
+      setStatus(`Error: ${error.message || error}`, '#e11d48');
+      submitBtn.disabled = false;
+    }
   });
 
   openSpeecherBtn.addEventListener('click', async () => {
