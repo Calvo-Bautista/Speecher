@@ -36,8 +36,12 @@
 
     <div class="container">
       <div class="form-group">
-        <label for="productCode">Producto (Código)</label>
-        <input type="text" id="productCode" placeholder="Ej: ca, tc, pp..." autocomplete="off">
+        <label for="productCode">Producto (código o nombre)</label>
+        <div class="product-search">
+          <input type="text" id="productCode" placeholder="Ej: ca, tc o parte del nombre…" autocomplete="off"
+                 role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="productSuggestions">
+          <ul id="productSuggestions" class="product-suggestions" role="listbox" hidden></ul>
+        </div>
         <small id="productName" class="text-muted"></small>
       </div>
 

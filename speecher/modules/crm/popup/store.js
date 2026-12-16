@@ -61,7 +61,39 @@ export function generateProductCode(name, existingCodes) {
   return `${base}${num}`;
 }
 
-export function mergeCatalogData(currentCatalog, apiProducts = [], apiDescriptionsByProductId = {}) {
+// Validación del catálogo recibido del content script antes de guardarlo
+// (defensa en profundidad: textos acotados, ids GUID, listas de strings).
+const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_TEXT = 200;
+const MAX_PRODUCTS = 1000;
+const MAX_DESCRIPTIONS = 500;
+
+function cleanText(value) {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT);
+}
+
+function sanitizeApiProducts(products) {
+  if (!Array.isArray(products)) return [];
+  return products
+    .slice(0, MAX_PRODUCTS)
+    .map((p) => ({ id: String(p?.id || '').toLowerCase(), name: cleanText(p?.name) }))
+    .filter((p) => p.name && GUID_RE.test(p.id));
+}
+
+function sanitizeApiDescriptions(byId) {
+  const out = {};
+  if (!byId || typeof byId !== 'object') return out;
+  for (const [id, list] of Object.entries(byId)) {
+    if (!GUID_RE.test(id) || !Array.isArray(list)) continue;
+    out[id.toLowerCase()] = [...new Set(list.map(cleanText).filter(Boolean))].slice(0, MAX_DESCRIPTIONS);
+  }
+  return out;
+}
+
+export function mergeCatalogData(currentCatalog, rawProducts = [], rawDescriptionsByProductId = {}) {
+  const apiProducts = sanitizeApiProducts(rawProducts);
+  const apiDescriptionsByProductId = sanitizeApiDescriptions(rawDescriptionsByProductId);
   const baseMap = { ...(currentCatalog?.productMap || PRODUCT_MAP) };
   const baseIds = { ...(currentCatalog?.productIds || {}) };
   const baseDescs = { ...(currentCatalog?.descriptions || DESCRIPTIONS) };
