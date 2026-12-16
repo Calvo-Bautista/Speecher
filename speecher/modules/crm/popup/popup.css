@@ -65,3 +65,26 @@ select:disabled{background:#eceff1;color:#9399a1}
 .product-suggestions li.active,.product-suggestions li:hover{background:rgba(169,21,42,.08)}
 .product-suggestions code{font-size:11px;color:var(--sp-burgundy);min-width:34px}
 .help-list .auto-code{font-size:10px;color:var(--sp-muted)}
+
+.customer-target {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  border: 1px solid #d1d5db;
+  border-left: 4px solid #9ca3af;
+  border-radius: 6px;
+  background: #f9fafb;
+}
+.customer-target .customer-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: #6b7280;
+}
+.customer-target strong { font-size: 14px; color: #111827; }
+.customer-target small { font-size: 11px; color: #4b5563; }
+.customer-target.ok { border-left-color: #059669; }
+.customer-target.error { border-left-color: #e11d48; }
+.customer-target.error small { color: #e11d48; }

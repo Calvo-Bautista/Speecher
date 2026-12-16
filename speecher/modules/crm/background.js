@@ -127,28 +127,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message?.type === 'BAP_SEED_MANUAL_INTERACTION') {
-    const raw = message.payload;
-    const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
-    const payload = raw && {
-      source: 'manual', // cargado a mano en el popup: se autocompleta como antes
-      origen: text(raw.origen, 100),
-      producto: text(raw.producto, 200),
-      motivo: text(raw.motivo, 200),
-      descripcion: text(raw.descripcion, 200),
-      exposicionCliente: text(raw.exposicionCliente, SECURITY_CONFIG.maxTranscriptChars)
-    };
-    if (!payload?.producto) {
-      sendResponse({ ok: false, error: 'NO_PAYLOAD' });
-      return true;
-    }
-    storageArea.set({
-      bap_latestInteraction: payload,
-      bap_latestUpdatedAt: new Date().toISOString()
-    }, () => sendResponse({ ok: true, interaction: payload }));
-    return true;
-  }
-
   if (message?.type === 'BAP_CATALOG_SYNC_RESULT') {
     if (!senderIsTrusted(sender, 'crm')) {
       sendResponse({ ok: false, error: 'UNTRUSTED_SENDER' });

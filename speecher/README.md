@@ -1,4 +1,4 @@
-# Speecher 6.10.0
+# Speecher 6.11.0
 
 Speecher es una extensión local de Chrome/Edge que unifica en una sola herramienta:
 
@@ -50,6 +50,13 @@ Cada módulo mantiene responsabilidades separadas. La carga CRM no comparte lóg
 ## Carga CRM
 
 El popup permite seleccionar el producto, elegir la descripción y cargar la exposición del cliente. Mantiene el orden de descripciones por frecuencia de uso diaria.
+
+- **Cliente:** arriba del formulario se muestra el **DNI** del cliente que está en pantalla en Amazon Connect (panel del perfil) y el nombre del contacto de Dynamics que tiene ese DNI. La interacción se carga sobre ese contacto.
+  - Si no se ve ningún DNI, o se ven dos distintos (chats en paralelo, varias pestañas), no se carga.
+  - Si en el CRM no hay un contacto activo con ese DNI, o hay más de uno, no se carga.
+  - Al apretar **Cargar en CRM** se vuelve a leer Connect: si el cliente en pantalla cambió, se cancela.
+  - El campo DNI del Contacto se detecta por su nombre (DNI / Documento). Si no lo encuentra, se puede forzar con `speecherCrmMapping.customerDocumentAttribute`.
+- **Cargar en CRM:** crea la interacción por la **Web API** de Dynamics (como Refi/Reestru/Préstamos), con Producto, Descripción, Motivo Consulta-Asesoramiento, Origen Chat, Plataforma Comercial y la exposición escrita. Ya no hace falta abrir el formulario de interacción.
 
 - **Producto:** se puede escribir el código (`tc`, `ca`…) o parte del nombre (`masc`, `plazo fijo`); aparece una lista de coincidencias para elegir con clic o con las flechas y Enter. Si lo escrito coincide con un solo producto, se usa ese.
 - **Sincronizar catálogo con CRM (↻):** trae los productos de la vista **Productos de Interacciones** de Dynamics (la que usa el campo Producto del formulario de creación rápida de interacción: activos con Interacción = Sí, de cualquier tipo bancario) y sus descripciones. También corre sola una vez por día al abrir Dynamics.
@@ -117,6 +124,7 @@ Si algún campo del CRM no se detecta bien, se puede forzar en `chrome.storage.l
 chrome.storage.local.set({ speecherCrmMapping: {
   interactionEntity: 'spv_interaction',
   internalNotesAttribute: 'spv_internalnotes',
+  customerDocumentAttribute: 'campo_dni_del_contacto',
   interactionExtraFields: { /* campo: valor o nombre a buscar */ },
   opportunityExtraFields: { /* campo: valor o nombre a buscar */ }
 }});
@@ -136,7 +144,7 @@ Desde la 6.9.0 **no guarda datos de clientes en disco**:
 Con el chat de Amazon Connect:
 
 - Sólo se lee la conversación visible; si hay más de una visible, no se toma ninguna.
-- Lo que se infiere del chat no se escribe solo en Dynamics: al abrir una interacción aparece una **sugerencia** con la clasificación y la exposición, y sólo se completa el formulario con **Completar formulario**. Lo cargado a mano desde el popup se completa directamente, como antes.
+- Lo que se infiere del chat no se escribe solo en Dynamics: al abrir una interacción aparece una **sugerencia** con la clasificación y la exposición, y sólo se completa el formulario con **Completar formulario**. Lo cargado desde el popup se crea por API, sin pasar por el formulario.
 - La sugerencia aparece sólo en el formulario de Interacción, no en otras creaciones rápidas.
 
 La extensión funciona localmente y no envía datos de clientes a servidores externos propios.
