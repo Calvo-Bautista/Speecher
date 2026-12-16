@@ -91,63 +91,82 @@ function sanitizeApiDescriptions(byId) {
   return out;
 }
 
+// Clave tolerante a renombres de puntuación: "Seguro _ Hogar", "Seguro | Hogar"
+// y "Seguro Hogar" son el mismo producto (sólo letras y números).
+function productKey(name) {
+  return normalizeForMatch(name).replace(/[^a-z0-9]+/g, '');
+}
+
+/*
+ * Une el catálogo actual con los productos de la vista de interacciones del CRM.
+ *  - El catálogo resultante tiene exactamente los productos que devolvió el CRM:
+ *    los que se desactivaron o dejaron de ser de interacción salen de la lista.
+ *  - Los códigos son estables: se reutiliza el código por id del CRM o por nombre
+ *    (aunque cambie la puntuación) y se recuerda en codeHistory, así un producto
+ *    que vuelve recupera su código y ninguno se reasigna a otro producto.
+ *  - Los productos nuevos reciben un código generado.
+ *  - Si el CRM no devuelve productos, se mantiene el catálogo actual.
+ */
 export function mergeCatalogData(currentCatalog, rawProducts = [], rawDescriptionsByProductId = {}) {
   const apiProducts = sanitizeApiProducts(rawProducts);
   const apiDescriptionsByProductId = sanitizeApiDescriptions(rawDescriptionsByProductId);
+
   const baseMap = { ...(currentCatalog?.productMap || PRODUCT_MAP) };
   const baseIds = { ...(currentCatalog?.productIds || {}) };
   const baseDescs = { ...(currentCatalog?.descriptions || DESCRIPTIONS) };
+  const history = { ...(currentCatalog?.codeHistory || {}) };
 
-  const normToCode = new Map();
-  for (const [code, name] of Object.entries(baseMap)) {
-    normToCode.set(normalizeForMatch(name), code);
+  if (!apiProducts.length) {
+    return { ...(currentCatalog || {}), productMap: baseMap, productIds: baseIds, descriptions: baseDescs, codeHistory: history };
   }
 
-  const usedCodes = new Set(Object.keys(baseMap));
+  // Códigos conocidos: historial, catálogo actual y catálogo base de data.js.
+  const codeByKey = new Map(Object.entries(history));
+  for (const source of [baseMap, PRODUCT_MAP]) {
+    for (const [code, name] of Object.entries(source)) {
+      const key = productKey(name);
+      if (key && !codeByKey.has(key)) codeByKey.set(key, code);
+    }
+  }
+  const codeById = new Map(Object.entries(baseIds).map(([code, id]) => [String(id).toLowerCase(), code]));
+  const usedCodes = new Set([...codeByKey.values(), ...Object.keys(baseMap), ...Object.keys(PRODUCT_MAP)]);
 
-  const updatedProductMap = { ...baseMap };
-  const updatedProductIds = { ...baseIds };
-  const updatedDescriptions = { ...baseDescs };
+  const productMap = {};
+  const productIds = {};
+  const descriptions = {};
+  const added = [];
 
   for (const prod of apiProducts) {
-    const pName = (prod.name || '').trim();
-    if (!pName) continue;
-
-    const norm = normalizeForMatch(pName);
-    let code = normToCode.get(norm);
-
-    if (!code && prod.id) {
-      for (const [c, id] of Object.entries(baseIds)) {
-        if (id === prod.id) {
-          code = c;
-          break;
-        }
-      }
-    }
-
+    const key = productKey(prod.name);
+    let code = codeById.get(prod.id) || codeByKey.get(key);
+    if (code && code in productMap) code = null; // ya usado por otro producto de esta sincronización
     if (!code) {
-      code = generateProductCode(pName, usedCodes);
-      usedCodes.add(code);
-      normToCode.set(norm, code);
+      code = generateProductCode(prod.name, usedCodes);
+      added.push(prod.name);
     }
+    usedCodes.add(code);
+    codeByKey.set(key, code);
+    history[key] = code;
 
-    updatedProductMap[code] = pName;
-    if (prod.id) {
-      updatedProductIds[code] = prod.id;
-    }
+    productMap[code] = prod.name;
+    productIds[code] = prod.id;
 
-    const descs = apiDescriptionsByProductId[prod.id];
-    if (Array.isArray(descs)) {
-      updatedDescriptions[code] = descs;
-    }
+    const apiDescs = apiDescriptionsByProductId[prod.id];
+    if (Array.isArray(apiDescs) && apiDescs.length) descriptions[code] = apiDescs;
+    else if (baseDescs[code]) descriptions[code] = baseDescs[code]; // error o sin descripciones: se conservan
   }
+  if (baseDescs.default || DESCRIPTIONS.default) descriptions.default = baseDescs.default || DESCRIPTIONS.default;
+
+  const removed = Object.entries(baseMap).filter(([code]) => !(code in productMap)).map(([, name]) => name);
 
   return {
-    version: 1,
+    version: 2,
     lastSyncedAt: new Date().toISOString(),
-    productMap: updatedProductMap,
-    productIds: updatedProductIds,
-    descriptions: updatedDescriptions,
+    productMap,
+    productIds,
+    descriptions,
+    codeHistory: history,
+    lastSyncSummary: { added, removed },
   };
 }
 
@@ -210,6 +229,8 @@ export async function syncCatalogWithCRM(cb) {
             productsCount,
             descriptionsCount,
             lastSyncedAt: merged.lastSyncedAt,
+            added: merged.lastSyncSummary?.added || [],
+            removed: merged.lastSyncSummary?.removed || [],
             catalog: merged,
           });
         });

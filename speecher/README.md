@@ -1,4 +1,4 @@
-# Speecher 6.9.0
+# Speecher 6.10.0
 
 Speecher es una extensión local de Chrome/Edge que unifica en una sola herramienta:
 
@@ -49,7 +49,15 @@ Cada módulo mantiene responsabilidades separadas. La carga CRM no comparte lóg
 
 ## Carga CRM
 
-El popup permite seleccionar el producto mediante código, elegir la descripción y cargar la exposición del cliente. Mantiene el orden de descripciones por frecuencia de uso diaria.
+El popup permite seleccionar el producto, elegir la descripción y cargar la exposición del cliente. Mantiene el orden de descripciones por frecuencia de uso diaria.
+
+- **Producto:** se puede escribir el código (`tc`, `ca`…) o parte del nombre (`masc`, `plazo fijo`); aparece una lista de coincidencias para elegir con clic o con las flechas y Enter. Si lo escrito coincide con un solo producto, se usa ese.
+- **Sincronizar catálogo con CRM (↻):** trae los productos de la vista **Productos de Interacciones** de Dynamics (la que usa el campo Producto del formulario de creación rápida de interacción: activos con Interacción = Sí, de cualquier tipo bancario) y sus descripciones. También corre sola una vez por día al abrir Dynamics.
+  - Los productos nuevos reciben un **código automático** (en la lista **?** figuran como "código automático"); los que se desactivan en el CRM salen de la lista.
+  - Los códigos son estables: un producto renombrado (por ejemplo "Seguro _ Hogar" → "Seguro | Hogar") conserva su código, y un código nunca pasa a otro producto.
+  - Si dos productos activos se llaman igual, se usa el de Banca Individuos.
+  - Si el CRM no devuelve productos (por ejemplo, por permisos), se mantiene el catálogo actual. Los datos del CRM se validan antes de guardarse.
+- **Exportar a data.js:** genera el catálogo actual para actualizar la base inicial de la extensión.
 
 ## Préstamos
 

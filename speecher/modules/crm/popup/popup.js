@@ -144,7 +144,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
       currentCatalog = res.catalog;
       renderHelpList();
-      setStatus(`¡Catálogo actualizado! ${res.productsCount} productos sincronizados.`, '#059669');
+      const cambios = [
+        res.added?.length ? `${res.added.length} nuevo${res.added.length === 1 ? '' : 's'}` : '',
+        res.removed?.length ? `${res.removed.length} quitado${res.removed.length === 1 ? '' : 's'}` : ''
+      ].filter(Boolean).join(', ');
+      setStatus(`¡Catálogo actualizado! ${res.productsCount} productos${cambios ? ` (${cambios})` : ''}.`, '#059669');
+      if (res.added?.length || res.removed?.length) {
+        console.info('Speecher catálogo · nuevos:', res.added, '· quitados:', res.removed);
+      }
 
       const code = resolveProductCode();
       if (code) selectProduct(code);
