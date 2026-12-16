@@ -506,7 +506,7 @@
 
 	// ── Cliente por DNI (popup) ───────────────────────────────────────
 
-	const DNI_RE = /^\d{7,8}$/;
+	const DNI_RE = /^\d{6,8}$/; // DNI, LC o LE
 	const DOCUMENT_NAME_RE = /(^|[^a-z])(dni|documento|nro.?doc|num.{0,8}doc|document(o|number|id)?)([^a-z]|$)/i;
 
 	// Campos de texto del Contacto que pueden guardar el DNI.
@@ -530,7 +530,7 @@
 	 */
 	async function findCustomerByDocument(dni) {
 		const value = String(dni || '').replace(/\./g, '');
-		if (!DNI_RE.test(value)) throw new Error('DNI inválido.');
+		if (!DNI_RE.test(value)) throw new Error('Número de documento inválido.');
 		const mapping = await getMapping();
 		const meta = await entityMeta('contact');
 		const attrs = await documentAttributes(mapping);
@@ -551,10 +551,10 @@
 		}
 		if (!queried) throw new Error('No se pudo buscar el DNI en Contacto (sin permisos o campo no filtrable).');
 		if (ids.size === 0) {
-			throw new Error(`No hay un cliente activo con DNI ${value} en el CRM (campos revisados: ${attrs.map((a) => a.displayName || a.logicalName).join(', ')}).`);
+			throw new Error(`No hay un cliente activo con documento ${value} en el CRM (campos revisados: ${attrs.map((a) => a.displayName || a.logicalName).join(', ')}).`);
 		}
 		if (ids.size > 1) {
-			throw new Error(`Hay ${ids.size} clientes con DNI ${value} en el CRM: cargá la interacción a mano.`);
+			throw new Error(`Hay ${ids.size} clientes con documento ${value} en el CRM: cargá la interacción a mano.`);
 		}
 		const [id] = ids.keys();
 		return loadCustomer({ entity: 'contact', id: String(id).toLowerCase() });
@@ -575,7 +575,7 @@
 
 		const customer = await findCustomerByDocument(input.dni);
 		if (customer.id !== customerId) {
-			throw new Error('El DNI ahora corresponde a otro cliente del CRM. Volvé a abrir el popup.');
+			throw new Error('El documento ahora corresponde a otro cliente del CRM. Volvé a abrir el popup.');
 		}
 		const productId = String(input.productId || '').toLowerCase();
 		return confirmPlan({

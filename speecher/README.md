@@ -51,9 +51,9 @@ Cada módulo mantiene responsabilidades separadas. La carga CRM no comparte lóg
 
 El popup permite seleccionar el producto, elegir la descripción y cargar la exposición del cliente. Mantiene el orden de descripciones por frecuencia de uso diaria.
 
-- **Cliente:** arriba del formulario se muestra el **DNI** del cliente que está en pantalla en Amazon Connect (panel del perfil) y el nombre del contacto de Dynamics que tiene ese DNI. La interacción se carga sobre ese contacto.
-  - Si no se ve ningún DNI, o se ven dos distintos (chats en paralelo, varias pestañas), no se carga.
-  - Si en el CRM no hay un contacto activo con ese DNI, o hay más de uno, no se carga.
+- **Cliente:** arriba del formulario se muestra el **documento** (DNI, LC o LE) del cliente que está en pantalla en Amazon Connect (título del perfil, `h2.attribute-section-title`, p.ej. "LC 1234567 | NOMBRE | APELLIDO") y el nombre del contacto de Dynamics que tiene ese número. La interacción se carga sobre ese contacto.
+  - Si no se ve ningún documento, o se ven dos distintos (chats en paralelo, varias pestañas), no se carga.
+  - Si en el CRM no hay un contacto activo con ese número, o hay más de uno, no se carga.
   - Al apretar **Cargar en CRM** se vuelve a leer Connect: si el cliente en pantalla cambió, se cancela.
   - El campo DNI del Contacto se detecta por su nombre (DNI / Documento). Si no lo encuentra, se puede forzar con `speecherCrmMapping.customerDocumentAttribute`.
 - **Cargar en CRM:** crea la interacción por la **Web API** de Dynamics (como Refi/Reestru/Préstamos), con Producto, Descripción, Motivo Consulta-Asesoramiento, Origen Chat, Plataforma Comercial y la exposición escrita. Ya no hace falta abrir el formulario de interacción.

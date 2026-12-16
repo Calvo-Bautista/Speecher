@@ -12,38 +12,47 @@ import { PRODUCT_MAP as BASE_PRODUCT_MAP } from './data.js';
 const MAX_SUGGESTIONS = 8;
 const CONNECT_URLS = ['https://*.my.connect.aws/*', 'https://*.amazonaws.com/connect/*'];
 const CRM_URL = 'https://supervielle.crm.dynamics.com/*';
-const DNI_RE = /^\d{7,8}$/;
+const DNI_RE = /^\d{6,8}$/;
+const DOC_TYPE_RE = /^(DNI|LC|LE|CI|DU)$/;
 
 /*
- * Se inyecta en cada frame de Amazon Connect: devuelve los DNI que se ven en
- * el panel del cliente (texto que empieza con "DNI 12345678"). Ignora los
- * frames ocultos y los mensajes del chat, donde el cliente podría escribir
- * otro número. Tiene que ser autocontenida (corre en la página).
+ * Se inyecta en cada frame de Amazon Connect: devuelve los documentos que se
+ * ven en el título del perfil del cliente, p.ej. "DNI 12345678 | NOMBRE |
+ * APELLIDO" o "LC 5109620 | …" (h2.attribute-section-title). Ignora frames
+ * ocultos y el chat, donde el cliente podría escribir otro número. Tiene que
+ * ser autocontenida (corre en la página).
  */
 export function readDniInFrame() {
   if (!document.body || window.innerWidth === 0 || window.innerHeight === 0) return [];
+  const DOC = /^\s*(DNI|LC|LE|CI|DU)\s*:?\s*(\d{1,2}\.?\d{3}\.?\d{3}|\d{6})\s*(\||$)/i;
   const CHAT = '[role="log"], [data-testid="chat-transcript"], .chat-transcript, .transcript, textarea, [contenteditable="true"], input';
-  const found = new Set();
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const m = node.nodeValue.match(/^\s*DNI\s*:?\s*(\d{1,2}\.?\d{3}\.?\d{3})\s*(\||$)/i);
-    if (!m) continue;
-    const el = node.parentElement;
-    if (!el || el.closest(CHAT) || el.getClientRects().length === 0) continue;
-    found.add(m[1].replace(/\./g, ''));
+  const found = new Map();
+  const visible = (el) => el && !el.closest(CHAT) && el.getClientRects().length > 0;
+  const add = (text, el) => {
+    const m = String(text || '').match(DOC);
+    if (!m || !visible(el)) return;
+    const numero = m[2].replace(/\./g, '');
+    found.set(numero, { tipo: m[1].toUpperCase(), numero });
+  };
+  // 1) Título del perfil de Customer Profiles.
+  document.querySelectorAll('h2.attribute-section-title').forEach((h) => add(h.textContent, h));
+  // 2) Si cambia la clase, cualquier texto que empiece con "DNI/LC/LE 123…".
+  if (!found.size) {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) add(node.nodeValue, node.parentElement);
   }
-  return [...found];
+  return [...found.values()];
 }
 
 /*
- * DNI del cliente que el agente tiene en pantalla en Connect. Si no hay
- * ninguno o hay más de uno distinto (chats en paralelo, varias pestañas),
- * no se elige: la carga queda bloqueada.
+ * Documento del cliente que el agente tiene en pantalla en Connect. Si no hay
+ * ninguno o hay más de uno distinto (chats en paralelo, varias pestañas), no
+ * se elige: la carga queda bloqueada.
  */
 async function readConnectDni() {
   const tabs = await chrome.tabs.query({ url: CONNECT_URLS });
   if (!tabs.length) return { error: 'No hay una pestaña de Amazon Connect abierta.' };
-  const found = new Set();
+  const found = new Map();
   for (const tab of tabs) {
     try {
       const results = await chrome.scripting.executeScript({
@@ -51,17 +60,19 @@ async function readConnectDni() {
         func: readDniInFrame
       });
       for (const r of results || []) {
-        for (const dni of Array.isArray(r?.result) ? r.result : []) {
-          if (DNI_RE.test(dni)) found.add(dni);
+        for (const doc of Array.isArray(r?.result) ? r.result : []) {
+          if (DNI_RE.test(doc?.numero) && DOC_TYPE_RE.test(doc?.tipo)) found.set(doc.numero, doc);
         }
       }
     } catch (_e) { /* pestaña sin acceso: seguimos */ }
   }
-  if (found.size === 0) return { error: 'No se ve el DNI del cliente en Amazon Connect (abrí su perfil).' };
+  if (found.size === 0) return { error: 'No se ve el documento del cliente en Amazon Connect (abrí su perfil).' };
   if (found.size > 1) {
-    return { error: `Hay más de un DNI a la vista en Connect (${[...found].join(', ')}): dejá abierto sólo el chat del cliente.` };
+    const list = [...found.values()].map((d) => `${d.tipo} ${d.numero}`).join(', ');
+    return { error: `Hay más de un cliente a la vista en Connect (${list}): dejá abierto sólo su chat.` };
   }
-  return { dni: [...found][0] };
+  const [doc] = found.values();
+  return { dni: doc.numero, tipo: doc.tipo };
 }
 
 function sendToTab(tabId, message) {
@@ -94,10 +105,10 @@ export async function resolveTarget() {
   if (connect.error) return connect;
   try {
     const res = await sendToCrm({ type: 'BAP_CRM_FIND_CUSTOMER', dni: connect.dni });
-    if (!res?.ok || !res.customer?.id) return { dni: connect.dni, error: res?.error || 'No se encontró el cliente en el CRM.' };
-    return { dni: connect.dni, customer: { id: res.customer.id, name: res.customer.name || '' } };
+    if (!res?.ok || !res.customer?.id) return { ...connect, error: res?.error || 'No se encontró el cliente en el CRM.' };
+    return { ...connect, customer: { id: res.customer.id, name: res.customer.name || '' } };
   } catch (e) {
-    return { dni: connect.dni, error: e.message || String(e) };
+    return { ...connect, error: e.message || String(e) };
   }
 }
 
@@ -163,7 +174,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function showTarget(t) {
     customerBox.classList.toggle('ok', Boolean(t?.customer));
     customerBox.classList.toggle('error', Boolean(t?.error));
-    customerDni.textContent = t?.dni ? `DNI ${t.dni}` : 'Sin DNI';
+    customerDni.textContent = t?.dni ? `${t.tipo || 'DNI'} ${t.dni}` : 'Sin documento';
     customerName.textContent = t?.customer ? (t.customer.name || 'Cliente del CRM') : (t?.error || '');
   }
 
@@ -403,7 +414,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const now = await refreshTarget();
       if (!now?.customer) throw new Error(now?.error || 'No se pudo identificar al cliente.');
       if (shown?.customer && (shown.dni !== now.dni || shown.customer.id !== now.customer.id)) {
-        throw new Error('El cliente en pantalla cambió: revisá el DNI y volvé a cargar.');
+        throw new Error('El cliente en pantalla cambió: revisá el documento y volvé a cargar.');
       }
 
       setStatus('Cargando interacción en Dynamics…', '#6b7280');
@@ -432,7 +443,7 @@ document.addEventListener('DOMContentLoaded', () => {
       recordUsage(code, descripcion, () => {
         loadStats((stats) => { currentStats = stats; });
       });
-      setStatus(`✔ Interacción cargada para DNI ${now.dni} (${now.customer.name || 'cliente'}).`, '#059669');
+      setStatus(`✔ Interacción cargada para ${now.tipo || 'DNI'} ${now.dni} (${now.customer.name || 'cliente'}).`, '#059669');
       setTimeout(() => window.close(), 1800);
     } catch (error) {
       console.error('Speecher CRM:', error);
