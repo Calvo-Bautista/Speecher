@@ -887,23 +887,59 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 	}
 
 
+
+	// Devuelve los datos del agente logueado en el CRM (para uso futuro)
+	if (message?.type === 'BAP_GET_USER_INFO') {
+		try {
+			sendResponse({ ok: true, ...getCurrentCRMUser() });
+		} catch (_err) {
+			sendResponse({ ok: false, nombre: '', email: '' });
+		}
+		return true;
+	}
+
+	// Sincronización del catálogo (Productos y Descripciones) vía FetchXML
+	if (message?.type === 'BAP_SYNC_CATALOG') {
+		fetchFullCatalogOnce()
+			.then((data) => sendResponse(data))
+			.catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+		return true;
+	}
+});
+
+// -- Puente para Scraper --------------------------------------------------
+// Como el scraper (scraper.js) corre en MAIN world, no tiene chrome.runtime.
+// Usamos CustomEvents para comunicarle al background cuando va a descargar algo.
+//window.addEventListener('SCRAPER_DOWNLOAD', (e) => {
+/*	console.log('[CRM.JS] Evento SCRAPER_DOWNLOAD recibido:', e.detail);
+	if (e.detail && e.detail.filename) {
+		console.log('[CRM.JS] Enviando BAP_EXPECT_DOWNLOAD a background para:', e.detail.filename);
+		chrome.runtime.sendMessage({ type: 'BAP_EXPECT_DOWNLOAD', filename: e.detail.filename });
+	}
+});*/
+
 // ── Sincronizador de Catálogo CRM vía FetchXML ───────────────────────
 
+// Mismo filtro que la vista "Productos de Interacciones" (58e78927-…), que es la
+// que usa el campo Producto del formulario de creación rápida de interacción:
+// productos activos con Interacción = Sí, de cualquier tipo bancario.
 const PRODUCTS_FETCH_XML = `<fetch returntotalrecordcount="true" page="1" count="500" no-lock="false">
 	<entity name="spv_product">
 		<attribute name="statecode"/>
 		<attribute name="spv_productid"/>
 		<attribute name="spv_name"/>
+		<attribute name="spv_productbankingtype"/>
 		<filter type="and">
+			<condition attribute="statecode" operator="eq" value="0"/>
 			<condition attribute="spv_interaction" operator="eq" value="1"/>
-			<filter type="or">
-				<condition attribute="spv_productbankingtype" operator="eq" value="923290002"/>
-				<condition attribute="spv_productbankingtype" operator="eq" value="923290000"/>
-			</filter>
 		</filter>
 		<order attribute="spv_name" descending="false"/>
 	</entity>
 </fetch>`;
+
+// Si dos productos activos se llaman igual (p. ej. "Tarjeta de Crédito" de
+// Individuos y de Empresas), se queda el de Individuos, después Ambas.
+const BANKING_TYPE_PRIORITY = { 923290000: 0, 923290002: 1, 923290001: 2 };
 
 function getDescriptionFetchXml(productId) {
 	return `<fetch version="1.0" mapping="logical" savedqueryid="08900f68-820f-4326-822a-f991dc63844c" returntotalrecordcount="true" page="1" count="500" no-lock="false">
@@ -954,29 +990,53 @@ async function fetchPagedCrmData(url) {
 	return results;
 }
 
+// Validación de lo que devuelve el CRM antes de usarlo o guardarlo.
+const CATALOG_GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CATALOG_MAX_TEXT = 200;
+
+function cleanCatalogText(value) {
+	if (typeof value !== 'string') return '';
+	// Sin caracteres de control, espacios normalizados y largo acotado.
+	return value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CATALOG_MAX_TEXT);
+}
+
 async function fetchCrmProducts() {
 	const encodedXml = encodeURIComponent(PRODUCTS_FETCH_XML);
 	const url = `/api/data/v9.0/spv_products?fetchXml=${encodedXml}`;
 	const records = await fetchPagedCrmData(url);
-	return records
-		.map((r) => ({
-			id: r.spv_productid,
-			name: (r.spv_name || '').trim(),
+	const byName = new Map();
+	for (const r of records) {
+		const p = {
+			id: String(r.spv_productid || '').toLowerCase(),
+			name: cleanCatalogText(r.spv_name),
 			statecode: r.statecode,
-		}))
-		.filter((p) => p.name && (p.statecode === 0 || p.statecode == null));
+			priority: BANKING_TYPE_PRIORITY[r.spv_productbankingtype] ?? 3,
+		};
+		if (!p.name || !CATALOG_GUID_RE.test(p.id)) continue;
+		if (!(p.statecode === 0 || p.statecode == null)) continue;
+		const key = normalizeForMatch(p.name);
+		const current = byName.get(key);
+		if (!current || p.priority < current.priority) byName.set(key, p);
+	}
+	return [...byName.values()].map(({ id, name }) => ({ id, name }));
 }
 
 async function fetchCrmDescriptions(productId) {
+	// El id se interpola en FetchXML: sólo GUIDs válidos.
+	if (!CATALOG_GUID_RE.test(productId)) return [];
 	const xml = getDescriptionFetchXml(productId);
 	const encodedXml = encodeURIComponent(xml);
 	const url = `/api/data/v9.0/spv_descriptionbyproducts?fetchXml=${encodedXml}`;
 	const records = await fetchPagedCrmData(url);
-	return records.map((r) => (r.spv_name || '').trim()).filter(Boolean);
+	return [...new Set(records.map((r) => cleanCatalogText(r.spv_name)).filter(Boolean))];
 }
 
 async function fetchFullCatalog() {
 	const products = await fetchCrmProducts();
+	if (!products.length) {
+		// No se reemplaza el catálogo por uno vacío (p. ej. falta de permisos).
+		return { ok: false, error: 'El CRM no devolvió productos de interacción: se mantiene el catálogo actual.' };
+	}
 	const descriptionsByProductId = {};
 
 	const BATCH_SIZE = 5;
@@ -988,7 +1048,7 @@ async function fetchFullCatalog() {
 					descriptionsByProductId[prod.id] = await fetchCrmDescriptions(prod.id);
 				} catch (err) {
 					console.warn(`Speecher: error al traer descripciones para producto ${prod.name}`, err);
-					descriptionsByProductId[prod.id] = [];
+					// Sin entrada: se conservan las descripciones que ya había para ese producto.
 				}
 			})
 		);
@@ -1004,6 +1064,15 @@ async function fetchFullCatalog() {
 
 const CATALOG_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
+// Una sola sincronización a la vez: varios pedidos simultáneos comparten la misma.
+let catalogSyncInFlight = null;
+function fetchFullCatalogOnce() {
+	if (!catalogSyncInFlight) {
+		catalogSyncInFlight = fetchFullCatalog().finally(() => { catalogSyncInFlight = null; });
+	}
+	return catalogSyncInFlight;
+}
+
 async function checkBackgroundCatalogSync() {
 	if (!runtimeReady()) return;
 	try {
@@ -1011,7 +1080,7 @@ async function checkBackgroundCatalogSync() {
 			const catalog = data?.bap_catalog;
 			const lastSync = catalog?.lastSyncedAt ? Date.parse(catalog.lastSyncedAt) : 0;
 			if (!lastSync || (Date.now() - lastSync > CATALOG_SYNC_INTERVAL_MS)) {
-				const full = await fetchFullCatalog();
+				const full = await fetchFullCatalogOnce();
 				if (full?.ok) {
 					safeSendMessage({
 						type: 'BAP_CATALOG_SYNC_RESULT',
@@ -1025,37 +1094,7 @@ async function checkBackgroundCatalogSync() {
 	}
 }
 
+// Una vez por carga de la página (antes se programaba con cada mensaje recibido).
 setTimeout(() => {
 	safeRun(checkBackgroundCatalogSync);
 }, 6000);
-
-	// Devuelve los datos del agente logueado en el CRM (para uso futuro)
-	if (message?.type === 'BAP_GET_USER_INFO') {
-		try {
-			sendResponse({ ok: true, ...getCurrentCRMUser() });
-		} catch (_err) {
-			sendResponse({ ok: false, nombre: '', email: '' });
-		}
-		return true;
-	}
-
-	// Sincronización del catálogo (Productos y Descripciones) vía FetchXML
-	if (message?.type === 'BAP_SYNC_CATALOG') {
-		fetchFullCatalog()
-			.then((data) => sendResponse(data))
-			.catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
-		return true;
-	}
-});
-
-// -- Puente para Scraper --------------------------------------------------
-// Como el scraper (scraper.js) corre en MAIN world, no tiene chrome.runtime.
-// Usamos CustomEvents para comunicarle al background cuando va a descargar algo.
-//window.addEventListener('SCRAPER_DOWNLOAD', (e) => {
-/*	console.log('[CRM.JS] Evento SCRAPER_DOWNLOAD recibido:', e.detail);
-	if (e.detail && e.detail.filename) {
-		console.log('[CRM.JS] Enviando BAP_EXPECT_DOWNLOAD a background para:', e.detail.filename);
-		chrome.runtime.sendMessage({ type: 'BAP_EXPECT_DOWNLOAD', filename: e.detail.filename });
-	}
-});*/
-

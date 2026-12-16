@@ -4,8 +4,38 @@ import {
   exportCatalogAsDataJs,
   loadStats,
   recordUsage,
-  sortedDescriptions
+  sortedDescriptions,
+  normalizeForMatch
 } from './store.js';
+import { PRODUCT_MAP as BASE_PRODUCT_MAP } from './data.js';
+
+const MAX_SUGGESTIONS = 8;
+
+/*
+ * Busca productos por código o por nombre. Cada palabra escrita tiene que
+ * aparecer en el nombre (sin tildes ni mayúsculas). Orden: código exacto,
+ * código que empieza igual, nombre que empieza igual y luego alfabético.
+ */
+export function searchProducts(query, productMap) {
+  const q = normalizeForMatch(query);
+  if (!q) return [];
+  const tokens = q.split(/\s+/).filter(Boolean);
+  const rank = ([code, name]) => {
+    const n = normalizeForMatch(name);
+    if (code === q) return 0;
+    if (code.startsWith(q)) return 1;
+    if (n.startsWith(q)) return 2;
+    return 3;
+  };
+  return Object.entries(productMap || {})
+    .filter(([code, name]) => {
+      const n = normalizeForMatch(name);
+      return code.startsWith(q) || tokens.every((t) => n.includes(t));
+    })
+    .sort((a, b) => rank(a) - rank(b) || a[1].localeCompare(b[1]))
+    .slice(0, MAX_SUGGESTIONS)
+    .map(([code, name]) => ({ code, name }));
+}
 
 document.addEventListener('DOMContentLoaded', () => {
   const productCodeInput = document.getElementById('productCode');
@@ -22,6 +52,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const catalogMeta = document.getElementById('catalogMeta');
   const exportDataJsBtn = document.getElementById('exportDataJsBtn');
   const helpList = helpPanel?.querySelector('.help-list');
+  const suggestionsList = document.getElementById('productSuggestions');
+  let suggestions = [];
+  let activeSuggestion = -1;
 
   let currentStats = {};
   let currentCatalog = { productMap: {}, descriptions: {} };
@@ -54,6 +87,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const codeEl = document.createElement('code');
       codeEl.textContent = code;
       li.append(codeEl, document.createTextNode(` — ${map[code]}`));
+      if (!(code in BASE_PRODUCT_MAP)) {
+        // Producto agregado por la sincronización: el código lo generó Speecher.
+        const tag = document.createElement('span');
+        tag.className = 'auto-code';
+        tag.textContent = ' (código automático)';
+        li.appendChild(tag);
+      }
       helpList.appendChild(li);
     });
     updateCatalogMeta();
@@ -104,12 +144,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
       currentCatalog = res.catalog;
       renderHelpList();
-      setStatus(`¡Catálogo actualizado! ${res.productsCount} productos sincronizados.`, '#059669');
-
-      const code = productCodeInput.value.toLowerCase().trim();
-      if (code && currentCatalog.productMap[code]) {
-        updateDescriptions(code);
+      const cambios = [
+        res.added?.length ? `${res.added.length} nuevo${res.added.length === 1 ? '' : 's'}` : '',
+        res.removed?.length ? `${res.removed.length} quitado${res.removed.length === 1 ? '' : 's'}` : ''
+      ].filter(Boolean).join(', ');
+      setStatus(`¡Catálogo actualizado! ${res.productsCount} productos${cambios ? ` (${cambios})` : ''}.`, '#059669');
+      if (res.added?.length || res.removed?.length) {
+        console.info('Speecher catálogo · nuevos:', res.added, '· quitados:', res.removed);
       }
+
+      const code = resolveProductCode();
+      if (code) selectProduct(code);
     });
   });
 
@@ -125,30 +170,113 @@ document.addEventListener('DOMContentLoaded', () => {
     setStatus('Descargando data.js actualizado…', '#059669');
   });
 
-  productCodeInput.addEventListener('input', (event) => {
-    const code = event.target.value.toLowerCase().trim();
+  function hideSuggestions() {
+    suggestions = [];
+    activeSuggestion = -1;
+    suggestionsList.hidden = true;
+    suggestionsList.replaceChildren();
+    productCodeInput.setAttribute('aria-expanded', 'false');
+  }
+
+  function renderSuggestions() {
+    suggestionsList.replaceChildren();
+    suggestions.forEach((item, i) => {
+      const li = document.createElement('li');
+      li.setAttribute('role', 'option');
+      li.id = `productSuggestion${i}`;
+      li.className = i === activeSuggestion ? 'active' : '';
+      li.setAttribute('aria-selected', String(i === activeSuggestion));
+      const codeEl = document.createElement('code');
+      codeEl.textContent = item.code;
+      const nameEl = document.createElement('span');
+      nameEl.textContent = item.name;
+      li.append(codeEl, nameEl);
+      // mousedown para elegir antes de que el input pierda el foco.
+      li.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        selectProduct(item.code);
+      });
+      suggestionsList.appendChild(li);
+    });
+    suggestionsList.hidden = suggestions.length === 0;
+    productCodeInput.setAttribute('aria-expanded', String(!suggestionsList.hidden));
+    if (activeSuggestion >= 0) productCodeInput.setAttribute('aria-activedescendant', `productSuggestion${activeSuggestion}`);
+    else productCodeInput.removeAttribute('aria-activedescendant');
+  }
+
+  function clearProduct(message) {
+    productNameLabel.textContent = message;
+    productNameLabel.style.color = '#e11d48';
+    descriptionSelect.innerHTML = '<option value="">Seleccioná un producto primero</option>';
+    descriptionSelect.disabled = true;
+  }
+
+  function selectProduct(code) {
     const map = currentCatalog.productMap || {};
-    if (map[code]) {
-      productNameLabel.textContent = `→ ${map[code]}`;
+    if (!map[code]) return;
+    productCodeInput.value = code;
+    productNameLabel.textContent = `→ ${map[code]}`;
+    productNameLabel.style.color = '#059669';
+    updateDescriptions(code);
+    hideSuggestions();
+  }
+
+  // Código escrito, o el único producto que coincide con lo escrito.
+  function resolveProductCode() {
+    const map = currentCatalog.productMap || {};
+    const typed = productCodeInput.value.toLowerCase().trim();
+    if (map[typed]) return typed;
+    const matches = searchProducts(productCodeInput.value, map);
+    return matches.length === 1 ? matches[0].code : '';
+  }
+
+  productCodeInput.addEventListener('input', () => {
+    const typed = productCodeInput.value.toLowerCase().trim();
+    const map = currentCatalog.productMap || {};
+    if (!typed) {
+      hideSuggestions();
+      clearProduct('');
+      return;
+    }
+    suggestions = searchProducts(productCodeInput.value, map);
+    activeSuggestion = -1;
+    renderSuggestions();
+    const resolved = map[typed] ? typed : (suggestions.length === 1 ? suggestions[0].code : '');
+    if (resolved) {
+      productNameLabel.textContent = `→ ${map[resolved]}`;
       productNameLabel.style.color = '#059669';
-      updateDescriptions(code);
+      updateDescriptions(resolved);
     } else {
-      productNameLabel.textContent = code ? 'Código no reconocido' : '';
-      productNameLabel.style.color = '#e11d48';
-      descriptionSelect.innerHTML = '<option value="">Seleccioná un producto primero</option>';
-      descriptionSelect.disabled = true;
+      clearProduct(suggestions.length ? 'Elegí un producto de la lista' : 'Sin productos que coincidan');
     }
   });
 
+  productCodeInput.addEventListener('keydown', (event) => {
+    if (suggestionsList.hidden || !suggestions.length) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      activeSuggestion = (activeSuggestion + step + suggestions.length) % suggestions.length;
+      renderSuggestions();
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      selectProduct(suggestions[Math.max(activeSuggestion, 0)].code);
+    } else if (event.key === 'Escape') {
+      hideSuggestions();
+    }
+  });
+
+  productCodeInput.addEventListener('blur', () => setTimeout(hideSuggestions, 120));
+
   submitBtn.addEventListener('click', async () => {
-    const code = productCodeInput.value.toLowerCase().trim();
+    const code = resolveProductCode();
     const map = currentCatalog.productMap || {};
     const producto = map[code];
     const descripcion = descriptionSelect.value;
     const exposicion = expositionInput.value.trim();
 
     if (!producto) {
-      setStatus('Error: código de producto inválido.', '#e11d48');
+      setStatus('Error: elegí un producto (código o nombre).', '#e11d48');
       return;
     }
     if (!descripcion) {
