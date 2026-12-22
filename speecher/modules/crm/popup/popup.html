@@ -36,9 +36,17 @@
 
     <div class="container">
       <div id="customerTarget" class="customer-target" aria-live="polite">
-        <span class="customer-label">Cliente</span>
-        <strong id="customerDni">Buscando DNI en Amazon Connect…</strong>
+        <div class="customer-head">
+          <span id="customerSource" class="customer-label">Cliente</span>
+          <button type="button" id="manualDocToggle" class="link-btn">Ingresar documento</button>
+        </div>
+        <strong id="customerDni">Buscando documento en Amazon Connect…</strong>
         <small id="customerName"></small>
+        <div id="manualDocRow" class="manual-doc" hidden>
+          <input type="text" id="manualDocInput" inputmode="numeric" maxlength="10" autocomplete="off"
+                 placeholder="Nº de documento" aria-label="Número de documento del cliente">
+          <button type="button" id="manualDocBtn">Buscar</button>
+        </div>
       </div>
 
       <div class="form-group">

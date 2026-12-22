@@ -13,12 +13,16 @@ export const CONNECT_SELECTORS = {
 	],
 };
 
+export const LAST_CLIENT_DOC_KEY = 'speecherLastClientDoc';
+
 export const SECURITY_CONFIG = {
 	// Keep hostnames strict and explicit in production.
 	allowedConnectHosts: ['.my.connect.aws', '.amazonaws.com'],
 	allowedCrmHosts: ['supervielle.crm.dynamics.com'],
 	retentionMs: 2 * 60 * 1000,
 	maxTranscriptChars: 5000,
+	// Último documento de cliente visto en Connect (sólo uno, en memoria de sesión).
+	lastClientDocMs: 2 * 60 * 60 * 1000,
 };
 
 export const AUTOMATION_CONFIG = {

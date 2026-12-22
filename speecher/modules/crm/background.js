@@ -3,7 +3,8 @@ import {
   PRODUCT_KEYWORDS,
   MOTIVO_KEYWORDS,
   DESCRIPCION_KEYWORDS,
-  SECURITY_CONFIG
+  SECURITY_CONFIG,
+  LAST_CLIENT_DOC_KEY
 } from './config.js';
 
 const STORAGE_KEYS = ['bap_latestInteraction', 'bap_latestUpdatedAt'];
@@ -124,6 +125,25 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     clearInteraction();
     sendResponse({ ok: true });
+    return true;
+  }
+
+  if (message?.type === 'BAP_CONNECT_DOC_SEEN') {
+    // Sólo el último documento visto, en chrome.storage.session (memoria; se
+    // borra al cerrar el navegador). Nunca se guarda en disco ni como historial.
+    if (!senderIsTrusted(sender, 'connect') || !chrome.storage.session) {
+      sendResponse({ ok: false, error: 'UNTRUSTED_SENDER' });
+      return true;
+    }
+    const tipo = String(message.payload?.tipo || '').toUpperCase();
+    const numero = String(message.payload?.numero || '');
+    if (!/^(DNI|LC|LE|CI|DU)$/.test(tipo) || !/^\d{6,8}$/.test(numero)) {
+      sendResponse({ ok: false, error: 'INVALID_DOC' });
+      return true;
+    }
+    chrome.storage.session.set({
+      [LAST_CLIENT_DOC_KEY]: { tipo, numero, seenAt: Date.now() }
+    }, () => sendResponse({ ok: true }));
     return true;
   }
 
