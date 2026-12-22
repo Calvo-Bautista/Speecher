@@ -8,6 +8,7 @@ import {
   normalizeForMatch
 } from './store.js';
 import { PRODUCT_MAP as BASE_PRODUCT_MAP } from './data.js';
+import { LAST_CLIENT_DOC_KEY, SECURITY_CONFIG } from '../config.js';
 
 const MAX_SUGGESTIONS = 8;
 const CONNECT_URLS = ['https://*.my.connect.aws/*', 'https://*.amazonaws.com/connect/*'];
@@ -69,7 +70,7 @@ async function readConnectDni() {
   if (found.size === 0) return { error: 'No se ve el documento del cliente en Amazon Connect (abrí su perfil).' };
   if (found.size > 1) {
     const list = [...found.values()].map((d) => `${d.tipo} ${d.numero}`).join(', ');
-    return { error: `Hay más de un cliente a la vista en Connect (${list}): dejá abierto sólo su chat.` };
+    return { ambiguous: true, error: `Hay más de un cliente a la vista en Connect (${list}): dejá abierto sólo su chat o ingresá el documento.` };
   }
   const [doc] = found.values();
   return { dni: doc.numero, tipo: doc.tipo };
@@ -99,16 +100,57 @@ async function sendToCrm(message) {
   throw new Error('Recargá la pestaña de Dynamics (F5) para que Speecher pueda conectarse.');
 }
 
-// DNI de Connect → contacto del CRM. Devuelve { dni, customer } o { dni?, error }.
-export async function resolveTarget() {
-  const connect = await readConnectDni();
-  if (connect.error) return connect;
+// Último documento que se vio en Connect (lo guarda connect-doc.js vía el service worker).
+async function readLastDoc() {
   try {
-    const res = await sendToCrm({ type: 'BAP_CRM_FIND_CUSTOMER', dni: connect.dni });
-    if (!res?.ok || !res.customer?.id) return { ...connect, error: res?.error || 'No se encontró el cliente en el CRM.' };
-    return { ...connect, customer: { id: res.customer.id, name: res.customer.name || '' } };
+    const data = await chrome.storage.session.get(LAST_CLIENT_DOC_KEY);
+    const doc = data?.[LAST_CLIENT_DOC_KEY];
+    if (!doc || !DNI_RE.test(doc.numero) || !DOC_TYPE_RE.test(doc.tipo)) return null;
+    if (!(Date.now() - doc.seenAt < SECURITY_CONFIG.lastClientDocMs)) return null;
+    return doc;
+  } catch (_e) {
+    return null;
+  }
+}
+
+export function minutesAgo(ts) {
+  const min = Math.max(0, Math.round((Date.now() - ts) / 60000));
+  if (min < 1) return 'recién';
+  if (min < 60) return `hace ${min} min`;
+  const h = Math.floor(min / 60);
+  return `hace ${h} h ${min % 60} min`;
+}
+
+/*
+ * Qué cliente se va a cargar, en este orden:
+ *  - manual: el documento que escribió el agente;
+ *  - connect: el que está a la vista en Connect;
+ *  - ultimo: si no hay ninguno a la vista (chat cerrado), el último que se vio.
+ * Con dos clientes a la vista no se elige: hay que ingresar el documento.
+ * Devuelve { dni, tipo, source, seenAt?, customer } o { ..., error }.
+ */
+export async function resolveTarget({ manual = null } = {}) {
+  let doc;
+  if (manual) {
+    doc = { dni: manual, tipo: 'Doc.', source: 'manual' };
+  } else {
+    const live = await readConnectDni();
+    if (live.dni) {
+      doc = { ...live, source: 'connect' };
+    } else if (live.ambiguous) {
+      return live;
+    } else {
+      const last = await readLastDoc();
+      if (!last) return { error: 'No hay ningún cliente en Connect ni uno reciente: ingresá el documento.' };
+      doc = { dni: last.numero, tipo: last.tipo, source: 'ultimo', seenAt: last.seenAt };
+    }
+  }
+  try {
+    const res = await sendToCrm({ type: 'BAP_CRM_FIND_CUSTOMER', dni: doc.dni });
+    if (!res?.ok || !res.customer?.id) return { ...doc, error: res?.error || 'No se encontró el cliente en el CRM.' };
+    return { ...doc, customer: { id: res.customer.id, name: res.customer.name || '' } };
   } catch (e) {
-    return { ...connect, error: e.message || String(e) };
+    return { ...doc, error: e.message || String(e) };
   }
 }
 
@@ -157,6 +199,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const customerBox = document.getElementById('customerTarget');
   const customerDni = document.getElementById('customerDni');
   const customerName = document.getElementById('customerName');
+  const customerSource = document.getElementById('customerSource');
+  const manualDocToggle = document.getElementById('manualDocToggle');
+  const manualDocRow = document.getElementById('manualDocRow');
+  const manualDocInput = document.getElementById('manualDocInput');
+  const manualDocBtn = document.getElementById('manualDocBtn');
   let target = null; // { dni, customer } que se le mostró al agente
   let suggestions = [];
   let activeSuggestion = -1;
@@ -171,18 +218,63 @@ document.addEventListener('DOMContentLoaded', () => {
     statusDiv.style.color = color || '#059669';
   }
 
+  const SOURCE_LABEL = {
+    connect: () => 'Cliente en Connect',
+    ultimo: (t) => `Último cliente abierto (${minutesAgo(t.seenAt)})`,
+    manual: () => 'Documento ingresado a mano'
+  };
+
   function showTarget(t) {
-    customerBox.classList.toggle('ok', Boolean(t?.customer));
+    customerBox.classList.toggle('ok', Boolean(t?.customer) && t.source !== 'ultimo');
+    customerBox.classList.toggle('stale', Boolean(t?.customer) && t.source === 'ultimo');
     customerBox.classList.toggle('error', Boolean(t?.error));
-    customerDni.textContent = t?.dni ? `${t.tipo || 'DNI'} ${t.dni}` : 'Sin documento';
+    customerSource.textContent = SOURCE_LABEL[t?.source]?.(t) || 'Cliente';
+    customerDni.textContent = t?.dni ? `${t.tipo || 'Doc.'} ${t.dni}` : 'Sin documento';
     customerName.textContent = t?.customer ? (t.customer.name || 'Cliente del CRM') : (t?.error || '');
+    manualDocToggle.textContent = t?.source === 'manual' ? 'Usar Connect' : 'Ingresar documento';
   }
 
-  async function refreshTarget() {
-    target = await resolveTarget();
+  async function refreshTarget(options) {
+    customerDni.textContent = 'Buscando cliente…';
+    customerName.textContent = '';
+    target = await resolveTarget(options);
     showTarget(target);
     return target;
   }
+
+  manualDocToggle.addEventListener('click', () => {
+    if (target?.source === 'manual') {
+      manualDocRow.hidden = true;
+      manualDocInput.value = '';
+      refreshTarget();
+      return;
+    }
+    manualDocRow.hidden = !manualDocRow.hidden;
+    if (!manualDocRow.hidden) manualDocInput.focus();
+  });
+
+  async function searchManualDoc() {
+    const dni = manualDocInput.value.replace(/[.\s-]/g, '');
+    if (!DNI_RE.test(dni)) {
+      setStatus('Error: el documento tiene que tener entre 6 y 8 números.', '#e11d48');
+      return;
+    }
+    setStatus('', '');
+    manualDocBtn.disabled = true;
+    try {
+      await refreshTarget({ manual: dni });
+    } finally {
+      manualDocBtn.disabled = false;
+    }
+  }
+
+  manualDocBtn.addEventListener('click', searchManualDoc);
+  manualDocInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      searchManualDoc();
+    }
+  });
 
   function updateCatalogMeta() {
     if (!catalogMeta) return;
@@ -408,14 +500,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     submitBtn.disabled = true;
     try {
-      setStatus('Verificando el cliente…', '#6b7280');
-      // Se vuelve a leer Connect: tiene que seguir siendo el cliente que se mostró.
-      const shown = target;
-      const now = await refreshTarget();
-      if (!now?.customer) throw new Error(now?.error || 'No se pudo identificar al cliente.');
-      if (shown?.customer && (shown.dni !== now.dni || shown.customer.id !== now.customer.id)) {
-        throw new Error('El cliente en pantalla cambió: revisá el documento y volvé a cargar.');
+      const now = target;
+      if (!now?.customer) throw new Error(now?.error || 'Elegí el cliente: ingresá su documento.');
+      if (now.source === 'connect') {
+        // Si en Connect ahora se ve OTRO cliente, se cancela. Si el chat se
+        // cerró, se sigue con el que se le mostró al agente.
+        setStatus('Verificando el cliente…', '#6b7280');
+        const live = await readConnectDni();
+        if (live.dni && live.dni !== now.dni) {
+          throw new Error('El cliente en pantalla cambió: revisá el documento y volvé a cargar.');
+        }
       }
+      // crm-api vuelve a buscar el documento y exige que dé el mismo cliente.
 
       setStatus('Cargando interacción en Dynamics…', '#6b7280');
       const res = await sendToCrm({
@@ -443,7 +539,7 @@ document.addEventListener('DOMContentLoaded', () => {
       recordUsage(code, descripcion, () => {
         loadStats((stats) => { currentStats = stats; });
       });
-      setStatus(`✔ Interacción cargada para ${now.tipo || 'DNI'} ${now.dni} (${now.customer.name || 'cliente'}).`, '#059669');
+      setStatus(`✔ Interacción cargada para ${now.tipo || 'Doc.'} ${now.dni} (${now.customer.name || 'cliente'}).`, '#059669');
       setTimeout(() => window.close(), 1800);
     } catch (error) {
       console.error('Speecher CRM:', error);

@@ -1,4 +1,4 @@
-# Speecher 6.11.0
+# Speecher 6.12.0
 
 Speecher es una extensión local de Chrome/Edge que unifica en una sola herramienta:
 
@@ -29,6 +29,7 @@ speecher/
     │   ├── config.js
     │   ├── content/
     │   │   ├── connect.js
+    │   │   ├── connect-doc.js
     │   │   └── crm.js
     │   └── popup/
     │       ├── data.js
@@ -54,7 +55,9 @@ El popup permite seleccionar el producto, elegir la descripción y cargar la exp
 - **Cliente:** arriba del formulario se muestra el **documento** (DNI, LC o LE) del cliente que está en pantalla en Amazon Connect (título del perfil, `h2.attribute-section-title`, p.ej. "LC 1234567 | NOMBRE | APELLIDO") y el nombre del cliente de Dynamics (Cuenta) cuyo **Número de Documento** (`spv_identificationnumber`) es ese número. La interacción se carga sobre esa cuenta.
   - Si no se ve ningún documento, o se ven dos distintos (chats en paralelo, varias pestañas), no se carga.
   - Si en el CRM no hay una cuenta activa con ese número, o hay más de una, no se carga.
-  - Al apretar **Cargar en CRM** se vuelve a leer Connect: si el cliente en pantalla cambió, se cancela.
+  - Al apretar **Cargar en CRM** se vuelve a leer Connect: si ahora se ve **otro** cliente, se cancela. Si el chat se cerró, se carga sobre el que se mostró.
+  - **Chat ya cerrado:** si no hay ningún cliente a la vista, se usa el **último cliente abierto** en Connect (recuadro naranja, con hace cuánto se vio). Vale por 2 horas.
+  - **Ingresar documento:** permite escribir el número a mano (con o sin puntos) y buscarlo; tiene prioridad sobre Connect. **Usar Connect** vuelve a tomarlo de la pantalla.
   - El campo se puede cambiar con `speecherCrmMapping.customerDocumentEntity` / `customerDocumentAttribute`.
 - **Cargar en CRM:** crea la interacción por la **Web API** de Dynamics (como Refi/Reestru/Préstamos), con Producto, Descripción, Motivo Consulta-Asesoramiento, Origen Chat, Plataforma Comercial y la exposición escrita. Ya no hace falta abrir el formulario de interacción.
 
@@ -140,6 +143,7 @@ Desde la 6.9.0 **no guarda datos de clientes en disco**:
 - Los datos de la operación en curso (Refinanciación, Reestructuración y Préstamos) y el control de duplicados se guardan en `chrome.storage.session`: viven sólo en memoria, se borran al cerrar el navegador y vencen a las 8 horas.
 - Los speeches generados no se guardan: se vuelven a generar a partir de los datos.
 - Al actualizar se borra lo que versiones anteriores hubieran dejado en disco (`speechFinanceState`, `speecherPrestamosState`, `speecherCrmPlanLoads`).
+- Para poder cargar la interacción después de cerrar el chat, se recuerda sólo el **último** documento de cliente visto en Connect (tipo y número, sin nombre), en `chrome.storage.session`: se reemplaza con el siguiente, se borra al cerrar el navegador y se ignora pasadas 2 horas. No se arma historial.
 - En disco (`chrome.storage.local`) quedan sólo datos sin información de clientes: catálogo de productos, estadísticas de uso de descripciones, feriados, módulo abierto e identificadores aleatorios de operación.
 
 Con el chat de Amazon Connect:

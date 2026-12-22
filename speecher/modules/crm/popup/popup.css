@@ -88,3 +88,29 @@ select:disabled{background:#eceff1;color:#9399a1}
 .customer-target.ok { border-left-color: #059669; }
 .customer-target.error { border-left-color: #e11d48; }
 .customer-target.error small { color: #e11d48; }
+
+.customer-target .customer-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.customer-target.stale { border-left-color: #d97706; background: #fffbeb; }
+.customer-target.stale .customer-label { color: #b45309; font-weight: 600; }
+.link-btn {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: 11px;
+  color: #9f1239;
+  text-decoration: underline;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.manual-doc { display: flex; gap: 6px; margin-top: 6px; }
+.manual-doc[hidden] { display: none; }
+.manual-doc input { flex: 1; min-width: 0; padding: 6px 8px; font-size: 13px; }
+.manual-doc button {
+  padding: 6px 10px;
+  font-size: 12px;
+  border: 1px solid #9f1239;
+  border-radius: 6px;
+  background: #fff;
+  color: #9f1239;
+  cursor: pointer;
+}
