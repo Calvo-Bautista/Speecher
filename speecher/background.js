@@ -1,5 +1,6 @@
 // Service worker raíz. Cada integración registra sus listeners dentro de su propio módulo.
 import './modules/crm/background.js';
+import './modules/crm/background-load.js';
 
 // Speecher no guarda datos de clientes en disco: se eliminan los registros que
 // hayan quedado de versiones anteriores (historial, estado de las operaciones
