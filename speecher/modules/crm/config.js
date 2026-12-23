@@ -15,6 +15,11 @@ export const CONNECT_SELECTORS = {
 
 export const LAST_CLIENT_DOC_KEY = 'speecherLastClientDoc';
 
+// Cargas del popup sin confirmar (una clave por carga, en memoria de sesión).
+export const MANUAL_LOAD_PREFIX = 'speecherManualLoad:';
+export const MANUAL_LOAD_TIMEOUT_MS = 90 * 1000;
+export const MANUAL_LOAD_KEEP_MS = 2 * 60 * 60 * 1000;
+
 export const SECURITY_CONFIG = {
 	// Keep hostnames strict and explicit in production.
 	allowedConnectHosts: ['.my.connect.aws', '.amazonaws.com'],

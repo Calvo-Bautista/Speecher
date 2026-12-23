@@ -3,12 +3,17 @@ import {
   syncCatalogWithCRM,
   exportCatalogAsDataJs,
   loadStats,
-  recordUsage,
   sortedDescriptions,
   normalizeForMatch
 } from './store.js';
 import { PRODUCT_MAP as BASE_PRODUCT_MAP } from './data.js';
-import { LAST_CLIENT_DOC_KEY, SECURITY_CONFIG } from '../config.js';
+import {
+  LAST_CLIENT_DOC_KEY,
+  SECURITY_CONFIG,
+  MANUAL_LOAD_PREFIX,
+  MANUAL_LOAD_TIMEOUT_MS,
+  MANUAL_LOAD_KEEP_MS
+} from '../config.js';
 
 const MAX_SUGGESTIONS = 8;
 const CONNECT_URLS = ['https://*.my.connect.aws/*', 'https://*.amazonaws.com/connect/*'];
@@ -204,7 +209,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const manualDocRow = document.getElementById('manualDocRow');
   const manualDocInput = document.getElementById('manualDocInput');
   const manualDocBtn = document.getElementById('manualDocBtn');
+  const pendingLoads = document.getElementById('pendingLoads');
   let target = null; // { dni, customer } que se le mostró al agente
+  let targetRequest = 0;
+  let recoveredKey = null; // carga fallida que se está reintentando
+  let recoveredDni = null;
   let suggestions = [];
   let activeSuggestion = -1;
 
@@ -237,9 +246,13 @@ document.addEventListener('DOMContentLoaded', () => {
   async function refreshTarget(options) {
     customerDni.textContent = 'Buscando cliente…';
     customerName.textContent = '';
-    target = await resolveTarget(options);
+    target = null;
+    const request = ++targetRequest;
+    const found = await resolveTarget(options);
+    // Si mientras tanto se pidió otro cliente, vale el último pedido.
+    if (request !== targetRequest) return;
+    target = found;
     showTarget(target);
-    return target;
   }
 
   manualDocToggle.addEventListener('click', () => {
@@ -320,6 +333,69 @@ document.addEventListener('DOMContentLoaded', () => {
     descriptionSelect.disabled = false;
   }
 
+  // Cargas en segundo plano: en curso, o fallidas con lo que se había escrito.
+  async function renderPendingLoads() {
+    const all = await chrome.storage.session.get(null);
+    const now = Date.now();
+    const loads = Object.entries(all)
+      .filter(([key]) => key.startsWith(MANUAL_LOAD_PREFIX))
+      .sort((a, b) => b[1].startedAt - a[1].startedAt);
+    const expired = loads.filter(([, l]) => now - l.startedAt > MANUAL_LOAD_KEEP_MS).map(([key]) => key);
+    if (expired.length) chrome.storage.session.remove(expired);
+
+    pendingLoads.replaceChildren(...loads.filter(([key]) => !expired.includes(key)).map(([key, load]) => {
+      // Una carga "en curso" más vieja que el límite quedó cortada.
+      const running = load.state === 'pending' && now - load.startedAt < MANUAL_LOAD_TIMEOUT_MS + 5000;
+      const box = document.createElement('div');
+      box.className = `pending-load${running ? '' : ' failed'}`;
+      const title = document.createElement('strong');
+      title.textContent = `${running ? 'Cargando en segundo plano' : 'Carga sin confirmar'}: ${load.tipo} ${load.payload.dni}`;
+      const detail = document.createElement('span');
+      detail.textContent = running
+        ? `${load.payload.productoNombre} · ${load.payload.descripcion}`
+        : (load.error || 'Se interrumpió. Revisá en Dynamics si quedó cargada antes de reintentar.');
+      box.append(title, detail);
+      if (!running) {
+        const actions = document.createElement('div');
+        actions.className = 'pending-actions';
+        const button = (text, onClick) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'link-btn';
+          b.textContent = text;
+          b.addEventListener('click', onClick);
+          actions.appendChild(b);
+        };
+        button('Recuperar', () => recoverLoad(key, load));
+        button('Descartar', async () => {
+          if (recoveredKey === key) recoveredKey = null;
+          await chrome.storage.session.remove(key);
+          renderPendingLoads();
+        });
+        box.appendChild(actions);
+      }
+      return box;
+    }));
+  }
+
+  // Vuelve a completar el formulario, siempre con el cliente de esa carga.
+  function recoverLoad(key, load) {
+    recoveredKey = key;
+    recoveredDni = load.payload.dni;
+    selectProduct(load.code);
+    descriptionSelect.value = load.payload.descripcion;
+    expositionInput.value = load.payload.exposicion;
+    manualDocRow.hidden = false;
+    manualDocInput.value = load.payload.dni;
+    setStatus('Datos recuperados: revisalos y volvé a cargar.', '#6b7280');
+    refreshTarget({ manual: load.payload.dni });
+  }
+
+  renderPendingLoads();
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'session' && Object.keys(changes).some((k) => k.startsWith(MANUAL_LOAD_PREFIX))) renderPendingLoads();
+  });
+
   // Carga inicial offline-first del catálogo
   loadCatalog((catalog) => {
     currentCatalog = catalog;
@@ -336,7 +412,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Le damos un momento a Connect por si el clic en "Link CRM" abre la ficha.
-  setTimeout(refreshTarget, 300);
+  setTimeout(() => { if (!targetRequest) refreshTarget(); }, 300);
 
   helpBtn?.addEventListener('click', () => { helpPanel.hidden = !helpPanel.hidden; });
   helpClose?.addEventListener('click', () => { helpPanel.hidden = true; });
@@ -513,34 +589,28 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       // crm-api vuelve a buscar el documento y exige que dé el mismo cliente.
 
-      setStatus('Cargando interacción en Dynamics…', '#6b7280');
-      const res = await sendToCrm({
-        type: 'BAP_CRM_CREATE_INTERACTION',
-        payload: {
-          dni: now.dni,
-          customerId: now.customer.id,
-          productoNombre: producto,
-          productId: currentCatalog.productIds?.[code] || null,
-          descripcion,
-          motivo: 'Consulta-Asesoramiento',
-          origen: 'Chat',
-          plataforma: 'Comercial',
-          exposicion: exposicion
+      // Sigue en segundo plano (background-load.js), que avisa con un toast.
+      setStatus('Enviando a segundo plano…', '#6b7280');
+      const res = await chrome.runtime.sendMessage({
+        type: 'BAP_LOAD_INTERACTION',
+        load: {
+          code,
+          tipo: now.tipo || 'Doc.',
+          customerName: now.customer.name || '',
+          // Sólo reemplaza a la fallida si es para el mismo cliente.
+          replaces: recoveredDni === now.dni ? recoveredKey : null,
+          payload: {
+            dni: now.dni,
+            customerId: now.customer.id,
+            productoNombre: producto,
+            productId: currentCatalog.productIds?.[code] || null,
+            descripcion,
+            exposicion
+          }
         }
       });
-      if (!res?.ok || !res.interactionId) throw new Error(res?.error || 'No se pudo crear la interacción.');
-      if (res.customer?.id && res.customer.id !== now.customer.id) {
-        console.error('Speecher CRM: cliente distinto al mostrado', { mostrado: now.customer, cargado: res.customer });
-        throw new Error(`Revisá en Dynamics: la interacción quedó en ${res.customer.name || res.customer.id}.`);
-      }
-      if (res.warnings?.length) console.warn('Speecher CRM:', res.warnings);
-      console.info('[Speecher CRM] interacción creada por API', { interactionId: res.interactionId });
-
-      recordUsage(code, descripcion, () => {
-        loadStats((stats) => { currentStats = stats; });
-      });
-      setStatus(`✔ Interacción cargada para ${now.tipo || 'Doc.'} ${now.dni} (${now.customer.name || 'cliente'}).`, '#059669');
-      setTimeout(() => window.close(), 1800);
+      if (!res?.ok) throw new Error(res?.error || 'No se pudo iniciar la carga.');
+      window.close();
     } catch (error) {
       console.error('Speecher CRM:', error);
       setStatus(`Error: ${error.message || error}`, '#e11d48');

@@ -1,4 +1,4 @@
-# Speecher 6.12.0
+# Speecher 6.13.0
 
 Speecher es una extensión local de Chrome/Edge que unifica en una sola herramienta:
 
@@ -60,6 +60,8 @@ El popup permite seleccionar el producto, elegir la descripción y cargar la exp
   - **Ingresar documento:** permite escribir el número a mano (con o sin puntos) y buscarlo; tiene prioridad sobre Connect. **Usar Connect** vuelve a tomarlo de la pantalla.
   - El campo se puede cambiar con `speecherCrmMapping.customerDocumentEntity` / `customerDocumentAttribute`.
 - **Cargar en CRM:** crea la interacción por la **Web API** de Dynamics (como Refi/Reestru/Préstamos), con Producto, Descripción, Motivo Consulta-Asesoramiento, Origen Chat, Plataforma Comercial y la exposición escrita. Ya no hace falta abrir el formulario de interacción.
+  - **En segundo plano:** el popup se cierra al instante y la carga sigue sola (`background-load.js`). Al terminar aparece un aviso **verde** (se cargó) o **rojo** (qué falló) en la pestaña de Connect o Dynamics que se esté mirando; el rojo queda hasta cerrarlo. En otra pestaña o con Chrome sin foco, llega como notificación del sistema, sin nombre ni documento.
+  - **Si falla:** al abrir el popup se puede **Recuperar** lo escrito (con el cliente de esa carga) o **Descartar**. Si no se sabe si llegó a crearse, el aviso pide revisar Dynamics antes de reintentar.
 
 - **Producto:** se puede escribir el código (`tc`, `ca`…) o parte del nombre (`masc`, `plazo fijo`); aparece una lista de coincidencias para elegir con clic o con las flechas y Enter. Si lo escrito coincide con un solo producto, se usa ese.
 - **Sincronizar catálogo con CRM (↻):** trae los productos de la vista **Productos de Interacciones** de Dynamics (la que usa el campo Producto del formulario de creación rápida de interacción: activos con Interacción = Sí, de cualquier tipo bancario) y sus descripciones. También corre sola una vez por día al abrir Dynamics.
@@ -144,6 +146,7 @@ Desde la 6.9.0 **no guarda datos de clientes en disco**:
 - Los speeches generados no se guardan: se vuelven a generar a partir de los datos.
 - Al actualizar se borra lo que versiones anteriores hubieran dejado en disco (`speechFinanceState`, `speecherPrestamosState`, `speecherCrmPlanLoads`).
 - Para poder cargar la interacción después de cerrar el chat, se recuerda sólo el **último** documento de cliente visto en Connect (tipo y número, sin nombre), en `chrome.storage.session`: se reemplaza con el siguiente, se borra al cerrar el navegador y se ignora pasadas 2 horas. No se arma historial.
+- Una carga del popup se guarda en `chrome.storage.session` sólo hasta que Dynamics la confirma. Si falla, queda para recuperarla hasta que se reintenta, se descarta, pasan 2 horas (se elimina al abrir el popup) o se cierra el navegador.
 - En disco (`chrome.storage.local`) quedan sólo datos sin información de clientes: catálogo de productos, estadísticas de uso de descripciones, feriados, módulo abierto e identificadores aleatorios de operación.
 
 Con el chat de Amazon Connect:
