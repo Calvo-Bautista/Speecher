@@ -1,4 +1,4 @@
-# Speecher 6.13.0
+# Speecher 6.14.0
 
 Speecher es una extensión local de Chrome/Edge que unifica en una sola herramienta:
 
@@ -100,6 +100,12 @@ En Reestructuración, el monto total de financiación se importa desde:
 #Simulador_TXT_NETO_REFINANCIAR_text
 ```
 
+
+## Speeches editables desde Power Apps (6.14.0)
+
+Los textos de Refinanciación y Reestructuración (ofrecimiento y venta) salen de plantillas con marcadores como `{cuota}` o `{nombre}`, definidas en `modules/finance/speech-templates.js`. Si existe la tabla **Speech** en Dataverse, Speecher toma de ahí los textos activos (leídos desde la pestaña de Dynamics con la sesión del asesor) y si no, usa los de siempre. Un marcador que no existe en el catálogo sale como `[FALTA: marcador]`.
+
+Cómo crear la tabla, la app y los permisos, y la lista de marcadores: [`docs/powerapps/README.md`](../docs/powerapps/README.md).
 
 ## Confirmar plan en CRM (6.6.0)
 
