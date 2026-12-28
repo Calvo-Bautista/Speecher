@@ -6,6 +6,17 @@ Los textos de los speeches de **Refinanciación** y **Reestructuración** se pue
 - Si Speecher no puede leer la tabla (no hay pestaña de Dynamics abierta, falta el permiso o la tabla no existe), usa los últimos textos que leyó, y si nunca leyó ninguno, los textos de siempre.
 - Speecher vuelve a leer la tabla al abrirse, cada 10 minutos y cada vez que la pestaña de Speecher vuelve a tener el foco.
 
+## Atajo para IT: crear la tabla con un script
+
+Si no tenés permiso para crear tablas, alguien con rol **System Customizer** o **System Administrator** puede hacer los pasos 2 y 3 de una vez con [`crear-tabla-speech.js`](crear-tabla-speech.js):
+
+1. Crear la solución (paso 1) o usar una existente, y poner su nombre único en `SOLUCION` al principio del script.
+2. Abrir el CRM en Chrome o Edge, F12 → Console, pegar el script y Enter.
+
+Crea la tabla con sus 4 columnas (con el prefijo del editor de esa solución), la publica y carga los 4 textos actuales. Si se corre de nuevo no duplica nada. Después faltan la app (paso 4) y los permisos (paso 5).
+
+> No se entrega como solución importable (.zip) porque armarla a mano sin un entorno donde probarla tiene mucho riesgo de que falle al importar. El script usa la Web API documentada y Dataverse valida cada paso.
+
 ## 1. Crear la solución
 
 1. Entrar a [make.powerapps.com](https://make.powerapps.com) y elegir el **mismo entorno que el CRM** (`supervielle.crm.dynamics.com`).
