@@ -11,6 +11,8 @@
 //   BAP_CRM_FIND_CUSTOMER → busca el cliente (Cuenta) por número de documento (popup).
 //   BAP_CRM_CREATE_INTERACTION → crea la interacción del popup sobre el
 //                           cliente de ese documento.
+//   BAP_CRM_GET_SPEECHES  → textos de speech activos de la tabla "Speech"
+//                           (Power Apps). Ver docs/powerapps/README.md.
 //
 // Los nombres de entidades/campos se descubren por metadatos. Si algo no se
 // detecta bien, se puede forzar desde chrome.storage.local → speecherCrmMapping:
@@ -22,6 +24,8 @@
 //     interactionExtraFields: { spv_algo: 'Valor' },
 //     opportunityExtraFields: { spv_tipo: 'Refinanciación' }
 //   }
+// La tabla de speeches se puede ajustar desde chrome.storage.local → speecherSpeechTable:
+//   { entity: 'spv_speech', codigo: 'spv_codigo', texto: 'spv_texto', activo: 'spv_activo' }
 (() => {
 	if (globalThis.__speecherCrmApiLoaded) return;
 	globalThis.__speecherCrmApiLoaded = true;
@@ -799,6 +803,44 @@
 		return result;
 	}
 
+	// ── Textos de speech (tabla "Speech" de Power Apps) ───────────────
+
+	const SPEECH_TABLE_KEY = 'speecherSpeechTable';
+	const SPEECH_TABLE_DEFAULTS = { entity: 'spv_speech', codigo: 'spv_codigo', texto: 'spv_texto', activo: 'spv_activo' };
+	const LOGICAL_NAME = /^[a-z][a-z0-9_]{1,63}$/;
+
+	async function getSpeeches() {
+		const stored = (await chrome.storage.local.get(SPEECH_TABLE_KEY))?.[SPEECH_TABLE_KEY] || {};
+		const cfg = { ...SPEECH_TABLE_DEFAULTS, ...stored };
+		for (const key of Object.keys(SPEECH_TABLE_DEFAULTS)) {
+			if (!LOGICAL_NAME.test(String(cfg[key] || ''))) throw new Error(`Nombre inválido en ${SPEECH_TABLE_KEY}.${key}`);
+		}
+
+		let entitySet;
+		try {
+			const def = await api(`EntityDefinitions(LogicalName='${cfg.entity}')?$select=EntitySetName`);
+			entitySet = def?.EntitySetName;
+		} catch (err) {
+			if (err.status === 404) return { ok: false, error: `La tabla ${cfg.entity} todavía no existe en este entorno.`, code: 'NO_TABLE' };
+			throw err;
+		}
+		if (!entitySet) throw new Error(`No se encontró el nombre de colección de ${cfg.entity}.`);
+
+		const filter = `statecode eq 0 and ${cfg.activo} eq true`;
+		const data = await api(`${entitySet}?$select=${cfg.codigo},${cfg.texto},modifiedon&$filter=${encodeURIComponent(filter)}&$orderby=modifiedon desc&$top=200`);
+		// Si hay dos filas activas con el mismo código, gana la modificada más recientemente.
+		const seen = new Set();
+		const items = [];
+		for (const row of data?.value || []) {
+			const codigo = String(row[cfg.codigo] || '').trim().toUpperCase();
+			const texto = row[cfg.texto];
+			if (!codigo || typeof texto !== 'string' || seen.has(codigo)) continue;
+			seen.add(codigo);
+			items.push({ codigo, texto, modificado: row.modifiedon || null });
+		}
+		return { ok: true, items };
+	}
+
 	// ── Mensajería ────────────────────────────────────────────────────
 
 	chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -822,6 +864,8 @@
 				return reply(findCustomerByDocument(message.dni).then((customer) => ({ ok: true, customer })));
 			case 'BAP_CRM_CREATE_INTERACTION':
 				return reply(createManualInteraction(message.payload || {}));
+			case 'BAP_CRM_GET_SPEECHES':
+				return reply(getSpeeches());
 			default:
 				return false;
 		}

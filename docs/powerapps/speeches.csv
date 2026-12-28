@@ -1,0 +1,49 @@
+﻿Nombre,Código,Categoría,Texto,Activo
+"Refinanciación · Ofrecimiento","REFI_OFERTA","Refinanciación","Dada tu situación te puedo ofrecer un plan que puede variar entre 12 y 60 cuotas máximo. Por ejemplo, te puedo ofrecer un plan en el que abonarás una cuota de {cuota} por mes, en un plazo de {cuotas} cuotas, con un costo financiero total de {cftea}%. Si estás de acuerdo con el mismo, lo envío para que se valide internamente.
+
+Acordamos entonces el otorgamiento de un plan de refinanciación en {cuotas} meses con una cuota de {cuota} que vencerá los días {dia_vencimiento} de cada mes. ¿Estás interesado?","Sí"
+"Refinanciación · Venta","REFI_VENTA","Refinanciación","Para avanzar sobre la refinanciación se procederán a cerrar todos tus productos y la cuota se debitará todos los meses de tu Caja de Ahorros Nro {caja_ahorro}, la cual debe contar con saldo suficiente.
+
+Bien {nombre}, entonces reconoces adeudar los siguientes productos:
+{productos}
+
+Te informo que el monto total del reconocimiento de deuda y compromiso de pago es de {monto_total}. La primera cuota es de {primera_cuota} y el plazo es de {cuotas} meses, es decir, la última cuota será pagadera en el mes de {ultima_cuota_mes} del año {ultima_cuota_anio}. El Costo Financiero total anual es de {cftea}%. Esto se empieza a abonar el próximo mes el día {primer_vencimiento}. Podes abonar mediante transferencia a tu cuenta en Banco Supervielle por Online Banking o aplicaciones digitales y por depósito en cajeros automáticos.
+
+{nombre}, ¿confirmas este compromiso de pago?
+
+Para terminar de confirmar este reconocimiento de deuda y compromiso de pago, te adjuntare en el chat los terminos y condiciones que acordamos. Adjuntar TyC
+
+Tene en cuenta que esta propuesta se encuentra sujeta a aprobación del Banco. En caso de que no sea aprobada internamente, nos contactaremos con vos por telefono o mail. Te pido por favor que me confirmes tu numero de telefono y correo electronico de contacto.
+
+¿Estas de acuerdo {nombre}?
+
+¿Tenes alguna duda o consulta más en relación a esta solicitud?
+
+Muchas Gracias por tu atención {nombre}","Sí"
+"Reestructuración · Ofrecimiento","REESTRU_OFERTA","Reestructuración","Te informo que la reestructuración implica el otorgamiento de una nueva financiación con destino a cancelar los saldos de las vigentes. Dada tu situación, te puedo ofrecer un plan que puede variar entre 12 y 60 cuotas máximo.
+
+Por ejemplo, te puedo ofrecer un plan en el que abonarás una cuota de {cuota} por mes, en un plazo de {cuotas} cuotas, con una tasa fija del {tna}% nominal anual y {cftea}% costo financiero total efectivo anual.","Sí"
+"Reestructuración · Venta","REESTRU_VENTA","Reestructuración","Acordamos entonces el otorgamiento de una financiación en pesos, con destino a cancelar las financiaciones mencionadas previamente en {cuotas} meses por una cuota de {cuota} que vencerá los días {dia_vencimiento} de cada mes,{#tarjetas}
+
+En relación a los saldos de Tarjetas de Crédito es importante aclarar que el monto de la deuda a reestructurar podría no contemplar aquellos consumos que se encuentren pendientes de confirmación por parte de las procesadoras al momento de la aceptación de esta “Solicitud de Reestructuración de Deuda” y/o hayan sido realizados con posterioridad a la aceptación de dicha solicitud¨{/tarjetas}
+
+¿Estás interesado?
+
+Bien {nombre}, entonces incluimos en la financiacion los siguientes productos:
+{productos}{#tarjetas}
+
+Tene presente que al acceder a la reestructuración se reducirá en un 50% el límite de tus tarjetas de crédito.{/tarjetas}
+
+A modo de resumen, te informamos que el monto de la financiación a otorgarte con destino a cancelar las vigentes es de {monto_total}. Las cuotas son fijas. La primera cuota es de {primera_cuota} y el plazo es de {cuotas} meses. La Tasa de Interés Nominal Anual es del {tna}% y CFTEA %{cftea}. Esto se empieza a abonar el día {primer_vencimiento}. Recorda por favor que la cuota se debitará todos los meses de tu caja de ahorros n° {caja_ahorro} subcuenta {subcuenta}, la cual debe contar con saldo suficiente.
+
+Podes depositar fondos mediante transferencia a tu cuenta en Banco Supervielle por Online Banking o aplicaciones digitales, y por depósito en cajeros automáticos. Recorda que en caso de no haber saldo en tu cuenta y no abonar el Préstamo por otro medio habilitado, se podrán generar intereses moratorios y el Banco podrá exigirte el pago de todo lo adeudado.
+
+{nombre}, ¿confirmas este compromiso de pago?
+
+Muchas Gracias por tu atención {nombre}. En un momeno te adjunto los términos y condiciones
+
+Tene en cuenta que esta propuesta se encuentra sujeta a aprobación del Banco. En caso de que no sea aprobada internamente, nos contactaremos con vos por teléfono o mail. Te pido por favor que me confirmes tu número de teléfono y correo electrónico de contacto.
+
+¿Estas de acuerdo {nombre}?{#tarjetas}
+
+Es importante que no utilices tu/s tarjeta/s de credito en los proximos 6 dias hábiles, ya que es probable que los consumos en cuotas que realices, ingresen en una sola cuota.{/tarjetas}","Sí"
