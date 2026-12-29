@@ -1,4 +1,4 @@
-# Speecher 6.13.0
+# Speecher 6.13.1
 
 Speecher es una extensión local de Chrome/Edge que unifica en una sola herramienta:
 
@@ -54,10 +54,11 @@ El popup permite seleccionar el producto, elegir la descripción y cargar la exp
 
 - **Cliente:** arriba del formulario se muestra el **documento** (DNI, LC o LE) del cliente que está en pantalla en Amazon Connect (título del perfil, `h2.attribute-section-title`, p.ej. "LC 1234567 | NOMBRE | APELLIDO") y el nombre del cliente de Dynamics (Cuenta) cuyo **Número de Documento** (`spv_identificationnumber`) es ese número. La interacción se carga sobre esa cuenta.
   - Si no se ve ningún documento, o se ven dos distintos (chats en paralelo, varias pestañas), no se carga.
-  - Si en el CRM no hay una cuenta activa con ese número, o hay más de una, no se carga.
+  - Si en el CRM no hay una cuenta activa con ese número, no se carga.
+  - **Mismo número, otro tipo** (p.ej. LE 123456 y LC 123456 son dos clientes): se usa la cuenta cuyo **Tipo de documento** coincide con el que se ve en Connect. Si hay varias del mismo tipo, o ninguna de ese tipo, no se carga. El campo de tipo se detecta solo por metadatos; si no, se fuerza con `speecherCrmMapping.customerDocumentTypeAttribute`.
   - Al apretar **Cargar en CRM** se vuelve a leer Connect: si ahora se ve **otro** cliente, se cancela. Si el chat se cerró, se carga sobre el que se mostró.
   - **Chat ya cerrado:** si no hay ningún cliente a la vista, se usa el **último cliente abierto** en Connect (recuadro naranja, con hace cuánto se vio). Vale por 2 horas.
-  - **Ingresar documento:** permite escribir el número a mano (con o sin puntos) y buscarlo; tiene prioridad sobre Connect. **Usar Connect** vuelve a tomarlo de la pantalla.
+  - **Ingresar documento:** permite elegir el tipo (DNI, LE, LC…; hace falta sólo si el número está repetido) y escribir el número a mano (con o sin puntos) y buscarlo; tiene prioridad sobre Connect. **Usar Connect** vuelve a tomarlo de la pantalla.
   - El campo se puede cambiar con `speecherCrmMapping.customerDocumentEntity` / `customerDocumentAttribute`.
 - **Cargar en CRM:** crea la interacción por la **Web API** de Dynamics (como Refi/Reestru/Préstamos), con Producto, Descripción, Motivo Consulta-Asesoramiento, Origen Chat, Plataforma Comercial y la exposición escrita. Ya no hace falta abrir el formulario de interacción.
   - **En segundo plano:** el popup se cierra al instante y la carga sigue sola (`background-load.js`). Al terminar aparece un aviso **verde** (se cargó) o **rojo** (qué falló) en la pestaña de Connect o Dynamics que se esté mirando; el rojo queda hasta cerrarlo. En otra pestaña o con Chrome sin foco, llega como notificación del sistema, sin nombre ni documento.

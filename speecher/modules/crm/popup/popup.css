@@ -105,6 +105,7 @@ select:disabled{background:#eceff1;color:#9399a1}
 .manual-doc { display: flex; gap: 6px; margin-top: 6px; }
 .manual-doc[hidden] { display: none; }
 .manual-doc input { flex: 1; min-width: 0; padding: 6px 8px; font-size: 13px; }
+.manual-doc select { padding: 6px 4px; font-size: 12px; }
 .manual-doc button {
   padding: 6px 10px;
   font-size: 12px;

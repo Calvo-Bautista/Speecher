@@ -19,6 +19,7 @@
 //     internalNotesAttribute: 'spv_internalnotes',
 //     customerDocumentEntity: 'account',                  // dónde está el documento del cliente
 //     customerDocumentAttribute: 'spv_identificationnumber',
+//     customerDocumentTypeAttribute: 'spv_identificationtype', // DNI/LE/LC (si no se detecta solo)
 //     interactionExtraFields: { spv_algo: 'Valor' },
 //     opportunityExtraFields: { spv_tipo: 'Refinanciación' }
 //   }
@@ -513,13 +514,51 @@
 	//   customerDocumentEntity: 'account', customerDocumentAttribute: 'spv_identificationnumber'
 	const DOCUMENT_DEFAULT = { entity: 'account', attribute: 'spv_identificationnumber' };
 
+	// Tipo de documento (DNI, LE, LC…). Hay clientes distintos con el mismo
+	// número y otro tipo (LE 123456 y LC 123456): el tipo los desempata. El
+	// campo se detecta por metadatos; se puede forzar con speecherCrmMapping:
+	//   customerDocumentTypeAttribute: 'spv_identificationtype'
+	const DOC_TYPES = {
+		DNI: /^d\.?n\.?i\.?$|documento nacional/,
+		LE: /^l\.?e\.?$|enrolamiento/,
+		LC: /^l\.?c\.?$|libreta civica/,
+		CI: /^c\.?i\.?$|cedula/,
+		DU: /^d\.?u\.?$|documento unico/,
+	};
+	const DOC_TYPE_ATTR_NAME = /(identification|document|doc)_?type|tipo_?(de_?)?doc/i;
+	const DOC_TYPE_ATTR_LABEL = /tipo\s+(de\s+)?doc/i;
+
+	function documentTypeAttribute(meta, mapping, numberAttribute) {
+		const usable = (a) => a && ['Picklist', 'Lookup', 'Customer', 'String'].includes(a.type) && a.logicalName !== numberAttribute;
+		if (mapping.customerDocumentTypeAttribute) {
+			const forced = meta.attributes.get(mapping.customerDocumentTypeAttribute);
+			return usable(forced) ? forced : null;
+		}
+		const all = [...meta.attributes.values()].filter(usable);
+		return all.find((a) => DOC_TYPE_ATTR_NAME.test(a.logicalName))
+			|| all.find((a) => DOC_TYPE_ATTR_LABEL.test(a.displayName))
+			|| null;
+	}
+
+	// Tipo (DNI/LE/LC/CI/DU) de una fila del CRM, o null si no se reconoce.
+	function rowDocumentType(row, typeAttr) {
+		const key = ['Lookup', 'Customer'].includes(typeAttr.type) ? `_${typeAttr.logicalName}_value` : typeAttr.logicalName;
+		const raw = row[`${key}@OData.Community.Display.V1.FormattedValue`] ?? row[key];
+		const text = normalize(raw);
+		if (!text) return null;
+		return Object.keys(DOC_TYPES).find((t) => DOC_TYPES[t].test(text)) || null;
+	}
+
 	/*
 	 * Busca el cliente activo cuyo documento es exactamente `dni` (sin puntos
-	 * o con puntos). Sólo devuelve un cliente si hay UNO: con cero o varios, error.
+	 * o con puntos). Sólo devuelve un cliente si hay UNO: con cero, error. Si
+	 * hay varios con ese número, se queda con el del tipo de documento que se
+	 * ve en Connect (`tipo`: DNI, LE, LC…); si no se puede distinguir, error.
 	 */
-	async function findCustomerByDocument(dni) {
+	async function findCustomerByDocument(dni, tipo) {
 		const value = String(dni || '').replace(/\./g, '');
 		if (!DNI_RE.test(value)) throw new Error('Número de documento inválido.');
+		const wantedType = DOC_TYPES[String(tipo || '').toUpperCase()] ? String(tipo).toUpperCase() : null;
 		const mapping = await getMapping();
 		const entity = ['account', 'contact'].includes(mapping.customerDocumentEntity)
 			? mapping.customerDocumentEntity
@@ -530,18 +569,35 @@
 		if (!attr || attr.type !== 'String') {
 			throw new Error(`No existe el campo de documento ${attribute} en ${meta.displayName || entity}. Revisá speecherCrmMapping.`);
 		}
+		const typeAttr = documentTypeAttribute(meta, mapping, attribute);
+		const typeSelect = !typeAttr ? ''
+			: ['Lookup', 'Customer'].includes(typeAttr.type) ? `,_${typeAttr.logicalName}_value`
+			: `,${typeAttr.logicalName}`;
 
 		const dotted = value.replace(/^(\d{1,2})(\d{3})(\d{3})$/, '$1.$2.$3');
 		const values = [...new Set([value, dotted])];
 		const cond = values.map((v) => `${attribute} eq '${v}'`).join(' or ');
 		const state = meta.attributes.has('statecode') ? ' and statecode eq 0' : '';
 		const filter = encodeURIComponent(`(${cond})${state}`);
-		const json = await api(`${meta.entitySetName}?$select=${meta.primaryId},${meta.primaryName}&$filter=${filter}&$top=5`);
-		const ids = [...new Set((json.value || []).map((row) => String(row[meta.primaryId]).toLowerCase()))];
+		const json = await api(`${meta.entitySetName}?$select=${meta.primaryId},${meta.primaryName}${typeSelect}&$filter=${filter}&$top=10`);
+		const byId = new Map();
+		for (const row of json.value || []) {
+			const id = String(row[meta.primaryId]).toLowerCase();
+			if (!byId.has(id)) byId.set(id, typeAttr ? rowDocumentType(row, typeAttr) : null);
+		}
+		const ids = [...byId.keys()];
 
 		if (ids.length === 0) throw new Error(`No hay un cliente activo con documento ${value} en el CRM.`);
-		if (ids.length > 1) throw new Error(`Hay ${ids.length} clientes con documento ${value} en el CRM: cargá la interacción a mano.`);
-		return loadCustomer({ entity, id: ids[0] });
+		if (ids.length === 1) return loadCustomer({ entity, id: ids[0] });
+
+		const types = [...new Set([...byId.values()].filter(Boolean))].join(', ');
+		const found = `Hay ${ids.length} clientes con documento ${value} en el CRM${types ? ` (${types})` : ''}`;
+		if (!typeAttr) throw new Error(`${found} y no se encontró el campo Tipo de documento para distinguirlos (speecherCrmMapping.customerDocumentTypeAttribute): cargá la interacción a mano.`);
+		if (!wantedType) throw new Error(`${found}: elegí el tipo de documento.`);
+		const same = ids.filter((id) => byId.get(id) === wantedType);
+		if (same.length === 0) throw new Error(`${found} y ninguno es ${wantedType}: cargá la interacción a mano.`);
+		if (same.length > 1) throw new Error(`Hay ${same.length} clientes con ${wantedType} ${value} en el CRM: cargá la interacción a mano.`);
+		return loadCustomer({ entity, id: same[0] });
 	}
 
 	/*
@@ -557,7 +613,7 @@
 		const descripcion = text(input.descripcion, 200);
 		if (!productoNombre || !descripcion) throw new Error('Falta el producto o la descripción.');
 
-		const customer = await findCustomerByDocument(input.dni);
+		const customer = await findCustomerByDocument(input.dni, input.tipo);
 		if (customer.id !== customerId) {
 			throw new Error('El documento ahora corresponde a otro cliente del CRM. Volvé a abrir el popup.');
 		}
@@ -819,7 +875,7 @@
 			case 'BAP_CRM_CONFIRM_PLAN':
 				return reply(confirmPlan(message.payload || {}));
 			case 'BAP_CRM_FIND_CUSTOMER':
-				return reply(findCustomerByDocument(message.dni).then((customer) => ({ ok: true, customer })));
+				return reply(findCustomerByDocument(message.dni, message.tipo).then((customer) => ({ ok: true, customer })));
 			case 'BAP_CRM_CREATE_INTERACTION':
 				return reply(createManualInteraction(message.payload || {}));
 			default:
