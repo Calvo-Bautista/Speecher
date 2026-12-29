@@ -191,6 +191,7 @@ function cleanLoad(raw) {
     customerName: text(raw?.customerName, 200),
     payload: {
       dni: text(p.dni, 8),
+      tipo: /^(DNI|LC|LE|CI|DU)$/.test(p.tipo) ? p.tipo : '',
       customerId: text(p.customerId, 36).toLowerCase(),
       productoNombre: text(p.productoNombre, 200),
       productId: GUID_RE.test(p.productId || '') ? p.productId : null,

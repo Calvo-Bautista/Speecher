@@ -45,6 +45,14 @@
         <strong id="customerDni">Buscando documento en Amazon Connect…</strong>
         <small id="customerName"></small>
         <div id="manualDocRow" class="manual-doc" hidden>
+          <select id="manualDocType" aria-label="Tipo de documento">
+            <option value="">Tipo</option>
+            <option value="DNI">DNI</option>
+            <option value="LE">LE</option>
+            <option value="LC">LC</option>
+            <option value="CI">CI</option>
+            <option value="DU">DU</option>
+          </select>
           <input type="text" id="manualDocInput" inputmode="numeric" maxlength="10" autocomplete="off"
                  placeholder="Nº de documento" aria-label="Número de documento del cliente">
           <button type="button" id="manualDocBtn">Buscar</button>

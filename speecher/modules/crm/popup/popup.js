@@ -134,10 +134,10 @@ export function minutesAgo(ts) {
  * Con dos clientes a la vista no se elige: hay que ingresar el documento.
  * Devuelve { dni, tipo, source, seenAt?, customer } o { ..., error }.
  */
-export async function resolveTarget({ manual = null } = {}) {
+export async function resolveTarget({ manual = null, manualTipo = '' } = {}) {
   let doc;
   if (manual) {
-    doc = { dni: manual, tipo: 'Doc.', source: 'manual' };
+    doc = { dni: manual, tipo: DOC_TYPE_RE.test(manualTipo) ? manualTipo : 'Doc.', source: 'manual' };
   } else {
     const live = await readConnectDni();
     if (live.dni) {
@@ -151,7 +151,9 @@ export async function resolveTarget({ manual = null } = {}) {
     }
   }
   try {
-    const res = await sendToCrm({ type: 'BAP_CRM_FIND_CUSTOMER', dni: doc.dni });
+    // El tipo desempata clientes con el mismo número (LE 123456 y LC 123456).
+    const tipo = DOC_TYPE_RE.test(doc.tipo) ? doc.tipo : '';
+    const res = await sendToCrm({ type: 'BAP_CRM_FIND_CUSTOMER', dni: doc.dni, tipo });
     if (!res?.ok || !res.customer?.id) return { ...doc, error: res?.error || 'No se encontró el cliente en el CRM.' };
     return { ...doc, customer: { id: res.customer.id, name: res.customer.name || '' } };
   } catch (e) {
@@ -208,6 +210,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const manualDocToggle = document.getElementById('manualDocToggle');
   const manualDocRow = document.getElementById('manualDocRow');
   const manualDocInput = document.getElementById('manualDocInput');
+  const manualDocType = document.getElementById('manualDocType');
   const manualDocBtn = document.getElementById('manualDocBtn');
   const pendingLoads = document.getElementById('pendingLoads');
   let target = null; // { dni, customer } que se le mostró al agente
@@ -259,6 +262,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (target?.source === 'manual') {
       manualDocRow.hidden = true;
       manualDocInput.value = '';
+      manualDocType.value = '';
       refreshTarget();
       return;
     }
@@ -275,7 +279,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setStatus('', '');
     manualDocBtn.disabled = true;
     try {
-      await refreshTarget({ manual: dni });
+      await refreshTarget({ manual: dni, manualTipo: manualDocType.value });
     } finally {
       manualDocBtn.disabled = false;
     }
@@ -387,8 +391,9 @@ document.addEventListener('DOMContentLoaded', () => {
     expositionInput.value = load.payload.exposicion;
     manualDocRow.hidden = false;
     manualDocInput.value = load.payload.dni;
+    manualDocType.value = DOC_TYPE_RE.test(load.tipo) ? load.tipo : '';
     setStatus('Datos recuperados: revisalos y volvé a cargar.', '#6b7280');
-    refreshTarget({ manual: load.payload.dni });
+    refreshTarget({ manual: load.payload.dni, manualTipo: manualDocType.value });
   }
 
   renderPendingLoads();
@@ -583,7 +588,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // cerró, se sigue con el que se le mostró al agente.
         setStatus('Verificando el cliente…', '#6b7280');
         const live = await readConnectDni();
-        if (live.dni && live.dni !== now.dni) {
+        if (live.dni && (live.dni !== now.dni || live.tipo !== now.tipo)) {
           throw new Error('El cliente en pantalla cambió: revisá el documento y volvé a cargar.');
         }
       }
@@ -601,6 +606,7 @@ document.addEventListener('DOMContentLoaded', () => {
           replaces: recoveredDni === now.dni ? recoveredKey : null,
           payload: {
             dni: now.dni,
+            tipo: DOC_TYPE_RE.test(now.tipo) ? now.tipo : '',
             customerId: now.customer.id,
             productoNombre: producto,
             productId: currentCatalog.productIds?.[code] || null,
